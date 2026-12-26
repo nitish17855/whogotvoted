@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "/api"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cleanup",
+      "schedule": "15 1 * * *"
+    }
+  ],
+  "framework": "vite",
+  "outputDirectory": "dist"
+}

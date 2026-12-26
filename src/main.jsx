@@ -1,0 +1,301 @@
+import React, { useState, useEffect, lazy, Suspense } from "react";
+import { createRoot } from "react-dom/client";
+import { MotionConfig, motion } from "motion/react";
+import {
+  ArrowRight,
+  Play,
+  Volume2,
+  VolumeX,
+  Snowflake,
+  ChevronDown,
+} from "lucide-react";
+import "@fontsource-variable/nunito";
+import "@fontsource/fredoka/latin-600.css";
+import "@fontsource/fredoka/latin-700.css";
+import "@fontsource/caveat/latin-700.css";
+import "./style.css";
+import "./forms.css";
+import { api, read, save, Art, Countdown } from "./shared";
+import { cutoff } from "./questions";
+const Create = lazy(() => import("./Create"));
+const Group = lazy(() => import("./Group"));
+const Stories = lazy(() => import("./Stories"));
+
+function Snow() {
+  return (
+    <div className="snow" aria-hidden>
+      {Array.from({ length: 74 }, (_, i) => (
+        <i
+          key={i}
+          style={{
+            left: ((i * 37.3) % 100) + "%",
+            animationDelay: -i * 1.77 + "s",
+            animationDuration: 9 + (i % 11) + "s",
+            width: 2 + (i % 4),
+            opacity: 0.22 + (i % 6) / 12,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+function Header({ home }) {
+  const [audio, setAudio] = useState(null);
+  useEffect(() => {
+    if (!audio) return;
+    let i = 0;
+    function chime() {
+      if (document.hidden) return;
+      const notes = [
+        523, 659, 784, 988, 880, 784, 659, 587, 523, 659, 784, 1047, 988, 784,
+        698, 659,
+      ];
+      const oscillator = audio.createOscillator(),
+        gain = audio.createGain();
+      oscillator.frequency.value = notes[i++ % notes.length];
+      gain.gain.setValueAtTime(0.04, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 1.35);
+      oscillator.connect(gain).connect(audio.destination);
+      oscillator.start();
+      oscillator.stop(audio.currentTime + 1.5);
+    }
+    chime();
+    const interval = setInterval(chime, 540);
+    return () => {
+      clearInterval(interval);
+      audio.close();
+    };
+  }, [audio]);
+  return (
+    <header>
+      <a href="#/" className="brand">
+        <Art id={6} size={48} />
+        <span>
+          Friend Group
+          <br />
+          <em>Wrapped</em>
+        </span>
+      </a>
+      <div className="flex items-center gap-4">
+        {home && (
+          <button
+            className="how"
+            onClick={() =>
+              document
+                .querySelector("#how")
+                .scrollIntoView({
+                  behavior: matchMedia("(prefers-reduced-motion: reduce)")
+                    .matches
+                    ? "instant"
+                    : "smooth",
+                })
+            }
+          >
+            How it works <ChevronDown size={16} />
+          </button>
+        )}
+        <button
+          className="icon"
+          aria-label={audio ? "Mute music" : "Play music"}
+          onClick={() => setAudio(audio ? null : new AudioContext())}
+        >
+          {audio ? <Volume2 /> : <VolumeX />}
+        </button>
+      </div>
+    </header>
+  );
+}
+function Home({ stats }) {
+  const late = Date.now() + (stats?.offset || 0) >= cutoff;
+  return (
+    <>
+      <section className="hero">
+        <div className="sparkles" aria-hidden>
+          {Array.from({ length: 10 }, (_, i) => (
+            <i
+              key={i}
+              style={{
+                left: [16, 24, 11, 28, 18, 78, 86, 80, 91, 74][i] + "%",
+                top: [19, 34, 52, 16, 60, 18, 25, 47, 54, 37][i] + "%",
+                animationDelay: -0.79 * i + "s",
+              }}
+            />
+          ))}
+        </div>
+        <div className="intro">
+          <div className="eyebrow">
+            <Snowflake size={18} /> New Year’s Eve <strong>2027</strong>{" "}
+            <Snowflake size={18} />
+          </div>
+          <h1>
+            Your friends have been
+            <br />
+            <em>judging you all year.</em>
+          </h1>
+          <p>
+            Vote anonymously. Crown your crew.
+            <br />
+            Unwrap your friend group’s 2026 awards.
+          </p>
+          <div className="actions">
+            <a className="btn primary" href="#/create">
+              Create Your Wrapped <ArrowRight />
+            </a>
+            <a className="btn ghost" href="#/sample">
+              <Play fill="currentColor" size={17} /> See a Sample Wrapped
+            </a>
+          </div>
+          <Countdown compact offset={stats?.offset} />
+        </div>
+        <img
+          className="gang"
+          alt="A fox, a polar bear, a penguin and a reindeer celebrating with a sparkler"
+          src="/friends.webp"
+        />
+      </section>
+      <section id="how">
+        <div className="metrics">
+          {["Online now", "Groups created", "Friends joined", "Votes cast"].map(
+            (label, i) => (
+              <div key={label}>
+                <strong>
+                  {stats
+                    ? [
+                        stats.online,
+                        stats.groups,
+                        stats.participants,
+                        stats.votes,
+                      ][i].toLocaleString()
+                    : "—"}
+                </strong>
+                <span>{label}</span>
+              </div>
+            ),
+          )}
+        </div>
+        <h2>How it works</h2>
+        <div className="steps">
+          {[
+            [
+              "Add your gang",
+              "Enter your friends’ names and make the questions yours.",
+            ],
+            [
+              "Let the chaos begin",
+              "Share one link. Everyone picks their name and votes anonymously.",
+            ],
+            [
+              "Discover the verdict",
+              late
+                ? "Reveal your awards when your group is ready."
+                : "Open your awards on December 31 at 6 PM IST.",
+            ],
+          ].map(([title, description], i) => (
+            <div key={title}>
+              <Art id={[8, 4, 0][i]} size={106} />
+              <h3>{title}</h3>
+              <p>{description}</p>
+            </div>
+          ))}
+        </div>
+        <a className="btn primary" href="#/create">
+          Create Your Wrapped <ArrowRight />
+        </a>
+        <footer>
+          Group data is deleted after 30 days. <a href="#/privacy">Privacy</a>
+        </footer>
+      </section>
+    </>
+  );
+}
+function Privacy() {
+  return (
+    <section className="panel stack">
+      <h2>Private by link</h2>
+      <p>
+        Anyone with your invitation can see the roster, choose a name, and view
+        the recap after reveal. Share it only with your group. Names aren’t
+        verified.
+      </p>
+      <p>
+        Friends can see who finished. We count answers together without saving
+        individual ballots. Small groups can sometimes guess a choice.
+        Predictions appear without the author’s name.
+      </p>
+      <p>
+        Group records expire 30 days after creation and are removed in daily
+        cleanup. Downloads stay with the recipient. Your browser stores drafts,
+        a random visitor ID and any host keys. Clearing site data removes them
+        and ends host access.
+      </p>
+      <p>
+        We estimate online browsers from the last 90 seconds of activity and
+        keep anonymous platform totals.
+      </p>
+      <a className="btn ghost" href="#/">
+        Back home
+      </a>
+    </section>
+  );
+}
+function App() {
+  const [path, setPath] = useState(location.hash),
+    [stats, setStats] = useState(null);
+  useEffect(() => {
+    function route() {
+      setPath(location.hash);
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener("hashchange", route);
+    const visitor = read("visitor") || crypto.randomUUID();
+    save("visitor", visitor);
+    async function beat() {
+      if (document.hidden) return;
+      try {
+        const data = await api("presence", { visitor });
+        setStats({ ...data, offset: data.now - Date.now() });
+      } catch {
+        setStats(null);
+      }
+    }
+    beat();
+    const t = setInterval(beat, 30000);
+    document.addEventListener("visibilitychange", beat);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("hashchange", route);
+      document.removeEventListener("visibilitychange", beat);
+    };
+  }, []);
+  const [, page, id, view] = path.split("/");
+  const home = !page;
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className={"scene " + (home ? "landing" : "inside")}>
+        <Snow />
+        <Header home={home} />
+        <motion.main
+          key={path.split("/").slice(0, 3).join("/")}
+          initial={home ? false : { opacity: 0.6, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+        >
+          <Suspense fallback={<p className="loading">Unwrapping…</p>}>
+            {page === "create" ? (
+              <Create />
+            ) : page === "privacy" ? (
+              <Privacy />
+            ) : page === "sample" ? (
+              <Stories />
+            ) : page === "g" ? (
+              <Group id={id} view={view} />
+            ) : (
+              <Home stats={stats} />
+            )}
+          </Suspense>
+        </motion.main>
+      </div>
+    </MotionConfig>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);

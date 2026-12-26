@@ -1,0 +1,13 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: wrapped
+      POSTGRES_DB: wrapped
+      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:?Set a local password in .env}
+    ports:
+      - "127.0.0.1:5447:5432"
+    volumes:
+      - wrapped_data:/var/lib/postgresql/data
+volumes:
+  wrapped_data:

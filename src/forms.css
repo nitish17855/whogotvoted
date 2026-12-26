@@ -1,0 +1,306 @@
+@media (max-width: 720px) {
+  .hero {
+    background-size: 100% min(56svh, 108vw);
+  }
+  .hero:before {
+    background:
+      linear-gradient(transparent 24%, #031348 42%, transparent 68%),
+      url("/night.webp") center top/auto 100% no-repeat;
+    mask-image: linear-gradient(black 44%, transparent 61%);
+  }
+  .intro {
+    padding-top: clamp(92px, 14svh, 155px);
+  }
+  h1 {
+    font-size: clamp(35px, 11vw, 54px);
+    max-width: 10em;
+    line-height: 1.01;
+  }
+  h1 em {
+    font-size: 0.97em;
+    white-space: nowrap;
+  }
+  .gang {
+    width: min(108%, 510px);
+  }
+}
+@media (max-width: 360px) {
+  header {
+    padding: 14px 10px;
+  }
+  .how {
+    font-size: 13px;
+  }
+  .how svg {
+    display: none;
+  }
+  .brand {
+    font-size: 14px;
+  }
+  .brand img {
+    width: 34px;
+  }
+  .intro {
+    padding-top: 80px;
+  }
+}
+.panel p {
+  color: #d7e8ff;
+  line-height: 1.45;
+}
+.panel .script {
+  font-size: 30px;
+}
+.panel small {
+  color: #c5dafa;
+  font-size: 13px;
+}
+.panel small a {
+  text-decoration: underline;
+}
+.create h2 {
+  margin: 12px 0 6px;
+}
+fieldset {
+  min-width: 0;
+  text-align: left;
+}
+label {
+  display: block;
+  margin: 24px 0 7px;
+  font: 600 22px Fredoka;
+}
+label small {
+  float: right;
+  font: 700 14px/28px "Nunito Variable";
+}
+input,
+textarea,
+select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #8ab8fa66;
+  background: #071842ad;
+  border-radius: 15px;
+  padding: 13px;
+  color: white;
+  font: 700 16px/1.35 "Nunito Variable";
+}
+textarea {
+  resize: vertical;
+  field-sizing: content;
+}
+select option {
+  background: #102657;
+}
+label input {
+  margin-top: 10px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: #b2c8e4;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hint {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.chip,
+.status {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 18px;
+  gap: 4px;
+  font-weight: 800;
+  max-width: 100%;
+}
+.c0 {
+  --chip: #b9e9ff;
+}
+.c1 {
+  --chip: #ffdf94;
+}
+.c2 {
+  --chip: #ffc9cd;
+}
+.c3 {
+  --chip: #ccbdff;
+}
+.chip,
+.person {
+  background: var(--chip);
+  color: var(--ink);
+}
+.chip button {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 38px;
+  min-width: 0;
+  padding-left: 10px;
+  overflow-wrap: anywhere;
+}
+.chip button:last-child {
+  padding: 0 9px 0 3px;
+  flex: none;
+}
+.questions {
+  margin: 16px auto;
+  gap: 10px;
+}
+.questions small {
+  width: 18px;
+}
+.questions .icon {
+  border: none;
+}
+.questions textarea {
+  min-height: 60px;
+  max-height: 185px;
+}
+.link {
+  font-weight: 850;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--gold);
+  margin: auto;
+  padding: 10px;
+  min-height: 44px;
+}
+.stickyAction {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(transparent, #0b2054 18%);
+  padding: 28px 0 max(12px, env(safe-area-inset-bottom));
+  display: grid;
+  gap: 13px;
+}
+.panel .error {
+  background: #711b41;
+  color: white;
+  border-radius: 12px;
+  padding: 12px;
+}
+.whatsapp {
+  background: #92f6c4;
+  color: #0c3a37;
+}
+.people {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr));
+  gap: 12px;
+  max-height: 48svh;
+  overflow: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 20px;
+  box-shadow: inset 0 -4px #0925551a;
+  min-height: 64px;
+  text-align: left;
+  font-size: 18px;
+  font-weight: 900;
+}
+.person:hover,
+.person.chosen {
+  filter: brightness(1.08);
+  transform: translateY(-2px);
+}
+.person.chosen {
+  outline: 3px solid white;
+}
+.person span {
+  flex: 1;
+  min-width: 0;
+}
+.person svg,
+.person img {
+  flex: none;
+}
+.status {
+  font-size: 14px;
+  color: #d0dfff;
+  background: #ffffff14;
+  padding: 6px 12px;
+}
+.done {
+  color: #93ffd6;
+}
+.progress {
+  height: 10px;
+  background: #061740;
+  border-radius: 20px;
+  overflow: hidden;
+}
+.progress div {
+  height: 100%;
+  background: linear-gradient(90deg, #fc7381, #ffdb80);
+  transition: width 0.3s;
+}
+.prediction {
+  border-block: 1px solid #ffffff33;
+  padding: 24px 0;
+}
+.prediction h3 svg {
+  display: inline;
+  color: var(--gold);
+}
+.question {
+  font-size: clamp(27px, 4vw, 36px);
+  margin: 12px 0;
+}
+@media (max-width: 420px) {
+  .timer {
+    font-size: 17px;
+    gap: 6px;
+  }
+  .timer span {
+    font-size: 14px;
+  }
+  .panel .row {
+    gap: 6px;
+  }
+  .questions .icon {
+    width: 30px;
+  }
+  .questions small {
+    width: 15px;
+  }
+  .questions textarea {
+    padding: 10px;
+  }
+}
+
+.inside .snow {
+  z-index: -1;
+}
+.questions textarea {
+  scroll-margin-bottom: 160px;
+}
+.inside .party {
+  opacity: 0.6;
+}
+.inside main {
+  position: relative;
+}
+.story .party {
+  opacity: 0.6;
+}

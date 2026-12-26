@@ -1,0 +1,166 @@
+import React, { useState, useEffect } from "react";
+import { Check, Copy, MessageCircle, Clock3 } from "lucide-react";
+import { cutoff } from "./questions";
+
+export function read(key, fallback = null) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+export function save(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+export async function api(path, body) {
+  const response = await fetch(
+    "/api/" + path,
+    body === undefined
+      ? { cache: "no-store" }
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+  );
+  const data = await response
+    .json()
+    .catch(() => ({ error: "Connection interrupted. Please try again." }));
+  if (!response.ok || data.error)
+    throw Object.assign(new Error(data.error || "Please try again."), {
+      status: response.status,
+    });
+  return data;
+}
+export function useAction() {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function run(fn) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, run, setError };
+}
+export function Countdown({ offset = 0, compact = false }) {
+  const [time, setTime] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setTime(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const left = Math.max(
+    0,
+    Math.ceil((cutoff - Math.max(Date.now(), time) - offset) / 1000),
+  );
+  if (!left) return <span className="timer">Host reveals are open</span>;
+  return (
+    <div className={"timer " + (compact ? "compact" : "")}>
+      <span>
+        <Clock3 size={16} /> Results in
+      </span>
+      {[
+        Math.floor(left / 86400),
+        Math.floor(left / 3600) % 24,
+        Math.floor(left / 60) % 60,
+        left % 60,
+      ].map((n, i) => (
+        <b key={i}>
+          {String(n).padStart(2, "0")}
+          <small>{"dhms"[i]}</small>
+        </b>
+      ))}
+    </div>
+  );
+}
+export function Invite({ group }) {
+  const [copied, setCopied] = useState(false),
+    [failed, setFailed] = useState(false);
+  const url = location.origin + "/#/g/" + group.id;
+  const text =
+    "We’re making our 2026 Friend Group Wrapped! 🏆\nVote anonymously and find out who wins.\n" +
+    (group.scheduled
+      ? "Results on December 31 at 6 PM IST."
+      : "Our host will reveal the results.") +
+    "\n" +
+    url;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2200);
+    } catch {
+      setFailed(true);
+    }
+  }
+  return (
+    <div className="stack">
+      <a
+        className="btn whatsapp"
+        target="_blank"
+        rel="noreferrer"
+        href={"https://wa.me/?text=" + encodeURIComponent(text)}
+      >
+        <MessageCircle /> Share on WhatsApp
+      </a>
+      <button className="btn ghost" onClick={copy}>
+        {copied ? <Check /> : <Copy />}
+        {copied ? "Link copied" : "Copy invitation link"}
+      </button>
+      {failed && (
+        <input
+          aria-label="Select invitation link"
+          readOnly
+          onFocus={(e) => e.target.select()}
+          value={url}
+        />
+      )}
+    </div>
+  );
+}
+export function Art({ id = 6, size = 90 }) {
+  return (
+    <img
+      className="art"
+      src={"/" + id + ".webp"}
+      alt=""
+      width={size}
+      height={size}
+    />
+  );
+}
+export function Warning({ text }) {
+  return text ? (
+    <p role="alert" className="error">
+      {text}
+    </p>
+  ) : null;
+}
+export function Party() {
+  return (
+    <div className="party" aria-hidden>
+      {Array.from({ length: 36 }, (_, i) => (
+        <i
+          key={i}
+          style={{
+            "--x": Math.sin(i * 7) * 45 + "vw",
+            "--y": -(10 + (i % 7) * 7) + "vh",
+            background: ["#ff5068", "#ffe299", "#98e9ff"][i % 3],
+          }}
+        />
+      ))}
+    </div>
+  );
+}
