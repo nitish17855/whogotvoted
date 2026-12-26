@@ -1,6 +1,7 @@
 import React, { useState, useEffect, lazy, useRef } from "react";
 import { motion } from "motion/react";
 import { cutoff } from "./questions";
+import { PersonalCollege } from "./Leaderboard";
 import {
   Check,
   ChevronLeft,
@@ -51,7 +52,11 @@ export default function Group({ id, view }) {
     try {
       const data = await api(base);
       if (latest.current === request) {
-        setGroup({ ...data, offset: data.now - Date.now() });
+        setGroup((previous) =>
+          previous?.closed && data.closed
+            ? previous
+            : { ...data, offset: data.now - Date.now() },
+        );
         setFailure("");
       }
     } catch (e) {
@@ -184,6 +189,9 @@ export default function Group({ id, view }) {
               </span>
             ))}
           </div>
+          {member?.locked && group.college && group.scheduled && (
+            <PersonalCollege id={group.college} />
+          )}
           {member?.locked && !member.predicted && (
             <Prediction
               group={group}

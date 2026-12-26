@@ -11,6 +11,12 @@ Use Node.js 20.19+ or 22.12+ and PostgreSQL 16. The client and Express API share
 
 Edit the 15 defaults in [src/questions.js](src/questions.js). Each entry includes the question, award title, caption, and illustration ID. The API snapshots the questions on creation. Changing a prompt in the creation form gives it the generic award treatment.
 
+## College competition
+
+Run the additive schema migration on the target database before releasing the new API. Existing groups keep a null college. College IDs in [src/colleges.js](src/colleges.js) are permanent. Preserve the canonical names when extending the alias list. Review new names in `college_suggestions` before adding them to the directory.
+
+The public table at `/leaderboard` counts completed roster slots through December 31, 2026 at 6 PM IST. A submission that skips all questions still completes the ballot. Scores survive group deletion. The private leaderboard uses revealed vote totals. The smallest positive vote difference decides the Dark Horse award.
+
 ## Check a release
 
 - Run `npm test` against the local database. Tests create and drop a unique schema. Use a local database role that can create schemas.

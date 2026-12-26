@@ -14,7 +14,8 @@ import {
 import { Party, Art, Warning } from "./shared";
 import { questions } from "./questions";
 import { summarize, themes } from "./recap";
-import { renderPoster, sendFile } from "./poster";
+import { renderPoster, renderRankPoster, sendFile } from "./poster";
+import Podium from "./Podium";
 import "./story.css";
 const sample = {
   name: "The Midnight Club",
@@ -43,7 +44,7 @@ export default function Stories({ group = sample }) {
   const { awards, participants, most, stars, closest, unanimous, votes } =
     summary;
   const slides = participants
-    ? ["intro", "stats", ...awards, ...group.predictions, "final"]
+    ? ["intro", "stats", ...awards, ...group.predictions, "standings", "final"]
     : ["empty"];
   const [index, setIndex] = useState(demo ? 2 : 0),
     [auto, setAuto] = useState(false),
@@ -57,6 +58,7 @@ export default function Stories({ group = sample }) {
     final = current === "final",
     award = current?.winner ? current : null;
   const last = index === slides.length - 1;
+  const standings = current === "standings";
   function go(i) {
     setIndex(Math.max(0, Math.min(slides.length - 1, i)));
     setHold(false);
@@ -89,8 +91,11 @@ export default function Stories({ group = sample }) {
     let active = true;
     setFile(null);
     setError("");
-    if (final || award)
-      renderPoster(group, summary, award, index)
+    if (final || award || standings)
+      (standings
+        ? renderRankPoster({ group, rows: summary.friends.rows })
+        : renderPoster(group, summary, award, index)
+      )
         .then((f) => {
           if (active) setFile({ index, f });
         })
@@ -111,7 +116,7 @@ export default function Stories({ group = sample }) {
       dy = e.clientY - start.y;
     if (Math.abs(dy) > 45 && Math.abs(dy) > Math.abs(dx)) return;
     if (Math.abs(dx) > 35) go(index + (dx < 0 ? 1 : -1));
-    else if (Date.now() - start.time < 350 && !final) {
+    else if (Date.now() - start.time < 350 && !final && !standings) {
       const bounds = e.currentTarget.getBoundingClientRect();
       go(index + (e.clientX - bounds.left < bounds.width / 2 ? -1 : 1));
     }
@@ -262,6 +267,35 @@ export default function Stories({ group = sample }) {
               <p>“{current.message}”</p>
             </>
           )}
+          {standings && (
+            <div className="friend-board">
+              <h2>Group leaderboard</h2>
+              <Podium rows={summary.friends.rows} privateBoard />
+              <div className="friend-head">
+                <span>Friend</span>
+                <span>Awards</span>
+                <span>Votes</span>
+              </div>
+              {summary.friends.rows.map((row) => (
+                <div key={row.id} className="friend-line">
+                  <b>
+                    #{row.rank} · {row.name}
+                  </b>
+                  <span>{row.wins}</span>
+                  <span>{row.votes}</span>
+                  {!!row.titles.length && (
+                    <small>{row.titles.join(" · ")}</small>
+                  )}
+                </div>
+              ))}
+              {summary.friends.achievements.map(([title, names]) => (
+                <div key={title} className="distinction">
+                  <b>{title}</b>
+                  <div>{names.join(" & ")}</div>
+                </div>
+              ))}
+            </div>
+          )}
           {final && (
             <>
               <Art id={6} size={90} />
@@ -281,6 +315,9 @@ export default function Stories({ group = sample }) {
                   </button>
                 ))}
               </div>
+              <button className="link" onClick={() => go(index - 1)}>
+                Group leaderboard
+              </button>
               <button className="link" onClick={() => go(0)}>
                 <RotateCcw size={18} />
                 Replay Wrapped
@@ -299,7 +336,7 @@ export default function Stories({ group = sample }) {
               <ChevronLeft />
             </button>
           )}
-          {(award || final) && (
+          {(award || final || standings) && (
             <>
               <button
                 disabled={file?.index !== index}
@@ -307,7 +344,7 @@ export default function Stories({ group = sample }) {
                 onClick={() => download(false)}
               >
                 <Download size={19} />
-                {final ? "Poster" : "Save card"}
+                {standings ? "Rank poster" : final ? "Poster" : "Save card"}
               </button>
               <button
                 className="icon"
@@ -321,11 +358,11 @@ export default function Stories({ group = sample }) {
           )}
           {!last && (
             <button
-              className={award ? "icon" : "btn primary grow"}
+              className={award || standings ? "icon" : "btn primary grow"}
               aria-label="Next story"
               onClick={() => go(index + 1)}
             >
-              {!award && (index ? "See awards" : "Let’s go")}
+              {!award && !standings && (index ? "See awards" : "Let’s go")}
               <ChevronRight />
             </button>
           )}

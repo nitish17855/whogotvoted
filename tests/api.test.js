@@ -1,9 +1,59 @@
 import test from "node:test";
+import "./local-db.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { cutoff } from "../src/questions.js";
 import { summarize } from "../src/recap.js";
+import { competition } from "../src/competition.js";
+import { searchColleges } from "../src/colleges.js";
+
+test("aliases, typo matching and achievements with shared and skipped awards", () => {
+  for (const query of [
+    "NIT JSR",
+    "N.I.T. Jamshedpr",
+    "National Institute of Technology Jamshedpur",
+  ])
+    assert.equal(searchColleges(query)[0].name, "NIT Jamshedpur");
+  const members = ["Jo", "Bo", "Al", "Zoe"].map((name) => ({
+    name,
+    completed: true,
+  }));
+  const questions = ["Shared", "Close", "Big", "Skipped"].map((title) => ({
+    title,
+  }));
+  const { friends } = summarize({
+    members,
+    questions,
+    tallies: [
+      [1, 1, 1, 1],
+      [1, 2, 0, 0],
+      [0, 0, 3, 0],
+      [0, 0, 0, 0],
+    ],
+  });
+  assert.deepEqual(
+    friends.rows.map((r) => [r.name, r.wins, r.votes, r.rank]),
+    [
+      ["Al", 2, 4, 1],
+      ["Bo", 2, 3, 2],
+      ["Jo", 1, 2, 3],
+      ["Zoe", 1, 1, 4],
+    ],
+  );
+  assert.deepEqual(friends.rows[0].titles, ["Shared", "Big"]);
+  assert.deepEqual(
+    friends.achievements.map((a) => a[1]),
+    [["Al", "Bo"], ["Al"], ["Al"], ["Bo"]],
+  );
+  const zero = summarize({
+    members,
+    questions: questions.slice(0, 1),
+    tallies: [[0, 0, 0, 0]],
+  });
+  assert.equal(zero.friends.achievements.length, 0);
+  assert(zero.friends.rows.every((r) => r.rank === 1 && r.wins === 0));
+});
 
 test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
   const schema = "test_" + randomUUID().replaceAll("-", "");
@@ -95,6 +145,73 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
   assert.equal(awards[2].ratio, 1);
   const stats = await request("presence", { visitor });
   assert.deepEqual([stats.groups, stats.participants, stats.votes], [1, 2, 4]);
+  time = cutoff - 5000;
+  assert.deepEqual((await request("leaderboard")).rankings, []);
+  await request("colleges/suggest", { name: "Missing College" });
+  await request("colleges/suggest", { name: "Missing-COLLEGE" });
+  assert.equal(
+    (await pool.query("SELECT * FROM college_suggestions")).rowCount,
+    1,
+  );
+  assert.equal(
+    (await request("colleges/suggest", { name: "NIT JSR" })).college,
+    "nitjamshedpur",
+  );
+  await request(
+    "groups",
+    { ...setup, id: randomUUID(), college: "Unknown name" },
+    400,
+  );
+  async function groupFor(college) {
+    const id = randomUUID();
+    await request("groups", { ...setup, id, college });
+    return "groups/" + id;
+  }
+  async function cast(path, slot) {
+    await request(path + "/join", { slot });
+    await Promise.all(
+      [1, 2].map(() =>
+        request(path + "/vote", {
+          slot,
+          key: randomUUID(),
+          answers: [(slot + 1) % 3, null, (slot + 2) % 3],
+        }),
+      ),
+    );
+  }
+  const nit = await groupFor("NIT JSR");
+  assert.equal((await request(nit)).college, "nitjamshedpur");
+  assert.equal((await request("leaderboard")).rankings.length, 0);
+  await cast(nit, 0);
+  await cast(await groupFor("NIT Jamshedpur"), 0);
+  const iit = await groupFor("IITB");
+  await Promise.all([cast(iit, 0), cast(iit, 1)]);
+  await cast(await groupFor("DTU"), 0);
+  await cast(await groupFor("NSUT"), 0);
+  const live = await request("leaderboard");
+  assert.deepEqual(
+    live.rankings.map((r) => [r.points, r.rank]),
+    [
+      [2, 1],
+      [2, 1],
+      [1, 3],
+      [1, 3],
+    ],
+  );
+  assert.deepEqual(Object.keys(live.rankings[0]).sort(), [
+    "id",
+    "name",
+    "points",
+    "rank",
+  ]);
+  assert.equal(competition(live.rankings, "dtu").needed, 2);
+  assert.equal(competition(live.rankings, "iitbombay").needed, 0);
+  assert.equal((await request(nit)).tallies, undefined);
+  time = cutoff;
+  const final = await request("leaderboard");
+  assert.equal(final.closed, true);
+  await cast(await groupFor("DTU"), 1);
+  assert.deepEqual((await request("leaderboard")).rankings, live.rankings);
   const manual = { ...setup, id: randomUUID(), host: randomUUID() };
   await request("groups", manual);
   const late = "groups/" + manual.id;
@@ -111,4 +228,5 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
   });
   assert.equal((await pool.query("SELECT * FROM members")).rowCount, 0);
   assert.equal((await pool.query("SELECT * FROM predictions")).rowCount, 0);
+  assert.deepEqual((await request("leaderboard")).rankings, live.rankings);
 });

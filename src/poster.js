@@ -1,17 +1,18 @@
 import { themes } from "./recap";
+import { snapshotTime } from "./competition";
 function loadImage(path) {
   const img = new Image();
   img.src = path;
   return img.decode().then(() => img);
 }
-export async function renderPoster(group, summary, award, index) {
+async function posterCanvas(artId, index) {
   const canvas = document.createElement("canvas");
   canvas.width = 1080;
   canvas.height = 1920;
   const ctx = canvas.getContext("2d");
   const [night, art] = await Promise.all([
     loadImage("/night.webp"),
-    loadImage("/" + (award?.art ?? 0) + ".webp"),
+    loadImage("/" + artId + ".webp"),
     document.fonts.load("600 70px Fredoka"),
     document.fonts.load("700 48px Caveat"),
     document.fonts.load('800 48px "Nunito Variable"'),
@@ -68,6 +69,13 @@ export async function renderPoster(group, summary, award, index) {
       ),
     );
   }
+  return { canvas, ctx, text, art, gold, white };
+}
+export async function renderPoster(group, summary, award, index) {
+  const { canvas, ctx, text, art, gold, white } = await posterCanvas(
+    award?.art ?? 0,
+    index,
+  );
   text(group.id ? group.name : "SAMPLE • 2026", 235, 47, 120);
   ctx.drawImage(art, 325, 322, 430, 430);
   if (award) {
@@ -119,16 +127,78 @@ export async function renderPoster(group, summary, award, index) {
     31,
     62,
   );
+  return png(
+    canvas,
+    award ? "2026-award-" + (index + 1) + ".png" : "2026-wrapped.png",
+  );
+}
+export async function renderRankPoster({ college, now, closed, group, rows }) {
+  const { canvas, ctx, text, art, gold, white } = await posterCanvas(
+    college ? 0 : 2,
+    1,
+  );
+  text("WhoGotVoted  •  2026", 208, 46, 70, gold);
+  if (college) {
+    ctx.drawImage(art, 316, 290, 448, 448);
+    text(college.name, 845, 88, 188);
+    text("#" + college.rank, 1070, 206, 245, gold);
+    text(
+      college.points.toLocaleString() +
+        " participant" +
+        (college.points === 1 ? "" : "s"),
+      1240,
+      60,
+      84,
+    );
+    text(
+      closed ? "Final college standings" : college.message,
+      1390,
+      60,
+      174,
+      gold,
+      "Caveat",
+      700,
+    );
+    text(snapshotTime(now), 1545, 34, 76);
+  } else {
+    ctx.drawImage(art, 440, 255, 200, 200);
+    text(group.id ? group.name : "Sample Wrapped", 528, 72, 126, gold);
+    text("Group leaderboard", 640, 58, 74, white, "Caveat", 700);
+    const spacing = Math.min(122, 865 / rows.length);
+    const size = Math.min(52, spacing * 0.73);
+    const left = 96;
+    const top = 1120 - (spacing * rows.length) / 2;
+    ctx.font = "600 " + size + "px Fredoka";
+    function line(y, name, awards, votes, color) {
+      ctx.fillStyle = color;
+      ctx.textAlign = "left";
+      ctx.fillText(name, left, y, 535);
+      ctx.textAlign = "center";
+      ctx.fillText(awards, 746, y, 188);
+      ctx.fillText(votes, 918, y, 130);
+    }
+    line(top, "Rank  /  Friend", "Awards", "Votes", gold);
+    rows.forEach((row, i) => {
+      const y = top + (i + 1) * spacing;
+      ctx.fillStyle = i % 2 ? "#081a4977" : "#071842b0";
+      ctx.fillRect(68, y - spacing * 0.48, 944, spacing * 0.96);
+      line(
+        y,
+        "#" + row.rank + "   " + row.name,
+        String(row.wins),
+        String(row.votes),
+        row.rank === 1 ? gold : white,
+      );
+    });
+  }
+  text(location.origin, 1655, 38, 70);
+  return png(canvas, college ? "college-rank.png" : "group-leaderboard.png");
+}
+function png(canvas, filename) {
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) =>
       blob
-        ? resolve(
-            new File(
-              [blob],
-              award ? "2026-award-" + (index + 1) + ".png" : "2026-wrapped.png",
-              { type: "image/png" },
-            ),
-          )
+        ? resolve(new File([blob], filename, { type: "image/png" }))
         : reject(Error("Image export failed. Please try again.")),
     ),
   );

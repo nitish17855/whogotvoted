@@ -55,7 +55,11 @@ export function useAction() {
   }
   return { busy, error, run, setError };
 }
-export function Countdown({ offset = 0, compact = false }) {
+export function Countdown({
+  offset = 0,
+  compact = false,
+  competition = false,
+}) {
   const [time, setTime] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setTime(Date.now()), 1000);
@@ -65,11 +69,16 @@ export function Countdown({ offset = 0, compact = false }) {
     0,
     Math.ceil((cutoff - Math.max(Date.now(), time) - offset) / 1000),
   );
-  if (!left) return <span className="timer">Host reveals are open</span>;
+  if (!left)
+    return (
+      <span className="timer">
+        {competition ? "Finalizing results…" : "Host reveals are open"}
+      </span>
+    );
   return (
     <div className={"timer " + (compact ? "compact" : "")}>
       <span>
-        <Clock3 size={16} /> Results in
+        <Clock3 size={16} /> {competition ? "Closes in" : "Results in"}
       </span>
       {[
         Math.floor(left / 86400),

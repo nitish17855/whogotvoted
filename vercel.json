@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/leaderboard", "destination": "/index.html" },
     {
       "source": "/api/:path*",
       "destination": "/api"

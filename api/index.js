@@ -2,6 +2,7 @@ import express from "express";
 import pg from "pg";
 import { randomUUID, createHash } from "node:crypto";
 import { questions, cutoff } from "../src/questions.js";
+import { normalize, resolveCollege } from "../src/colleges.js";
 
 export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
@@ -40,7 +41,7 @@ async function transact(fn) {
   }
 }
 const day = 86400000;
-export function makeApp(now = Date.now) {
+export function makeApp(now = Date.now, { preview = false } = {}) {
   const app = express();
   app.disable("x-powered-by");
   app.use(
@@ -58,22 +59,70 @@ export function makeApp(now = Date.now) {
       const ip = process.env.VERCEL
         ? req.headers["x-real-ip"] || req.ip
         : req.ip;
-      const bucket = hash(
-        ip +
-          Math.floor(Date.now() / 60000) +
-          (req.path === "/groups" ? "creation" : "actions"),
-      );
+      const category =
+        req.path === "/groups"
+          ? "creation"
+          : req.path === "/colleges/suggest"
+            ? "suggest"
+            : req.path.endsWith("/vote")
+              ? "vote"
+              : "actions";
+      const bucket = hash(ip + Math.floor(Date.now() / 60000) + category);
       const { rows } = await pool.query(
         "INSERT INTO requests VALUES($1,now()+interval '2 minutes',1) ON CONFLICT(bucket) DO UPDATE SET hits=requests.hits+1 RETURNING hits",
         [bucket],
       );
       check(
-        rows[0].hits <= (req.path === "/groups" ? 25 : 300),
+        rows[0].hits <=
+          { creation: 25, suggest: 10, vote: 90, actions: 300 }[category],
         "Too many attempts. Try again in a minute.",
         429,
       );
     }
     next();
+  });
+  app.post("/api/colleges/suggest", async (req, res) => {
+    const name = clean(req.body.name, 100).replace(/\s+/g, " ");
+    const normalized = normalize(name);
+    check(
+      normalized.length >= 3 && !/^\d+$/.test(normalized),
+      "Enter the college name and city.",
+    );
+    const known = resolveCollege(name);
+    if (known) return res.json({ college: known.id });
+    await pool.query(
+      "INSERT INTO college_suggestions(normalized,name) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+      [normalized, name],
+    );
+    res.json({ submitted: true });
+  });
+  app.get("/api/leaderboard", async (req, res) => {
+    const timestamp = now();
+    // Wait for accepted pre-cutoff ballots before publishing the final table.
+    if (timestamp >= cutoff && !preview)
+      await pool.query(
+        "UPDATE college_competition SET closed=true WHERE NOT closed",
+      );
+    const { rows } = await pool.query(`
+      SELECT closed, college_id AS id, participants::integer AS points,
+             (rank() OVER (ORDER BY participants DESC))::integer AS rank
+      FROM college_competition LEFT JOIN college_scores ON true
+      ORDER BY participants DESC, college_id`);
+    const closed = rows[0].closed || timestamp >= cutoff;
+    const rankings = rows
+      .filter((row) => row.id)
+      .map(({ id, points, rank }) => ({
+        id,
+        name: resolveCollege(id).name,
+        points,
+        rank,
+      }));
+    const ttl = closed
+      ? 300
+      : Math.min(8, Math.floor((cutoff - timestamp) / 1000));
+    if (ttl > 0 && !req.query.fresh)
+      res.set("Cache-Control", "public, max-age=0, s-maxage=" + ttl);
+    res.json({ rankings, closed, now: timestamp });
   });
   app.get("/api/cleanup", async (req, res) => {
     check(
@@ -101,6 +150,11 @@ export function makeApp(now = Date.now) {
   });
   app.post("/api/groups", async (req, res) => {
     const { id, host, names, prompts } = req.body;
+    const college = resolveCollege(req.body.college);
+    check(
+      !req.body.college || college,
+      "Select a listed college or clear your choice.",
+    );
     check(uuid(id) && uuid(host));
     const name = clean(req.body.name || "The Unemployed Avengers", 60);
     check(
@@ -130,7 +184,7 @@ export function makeApp(now = Date.now) {
     await transact(async (db) => {
       const counts = saved.map(() => roster.map(() => 0));
       const created = await db.query(
-        "INSERT INTO groups(id,name,created,host_hash,questions,tallies) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING",
+        "INSERT INTO groups(id,name,created,host_hash,questions,tallies,college_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING",
         [
           id,
           name,
@@ -138,6 +192,7 @@ export function makeApp(now = Date.now) {
           hash(host),
           JSON.stringify(saved),
           JSON.stringify(counts),
+          college?.id ?? null,
         ],
       );
       if (!created.rowCount) {
@@ -184,6 +239,7 @@ export function makeApp(now = Date.now) {
         const response = {
           id,
           name: group.name,
+          college: group.college_id,
           scheduled,
           now: time,
           closed: !open,
@@ -262,6 +318,22 @@ export function makeApp(now = Date.now) {
         group.tallies[i][choice]++;
         votes++;
       });
+      if (group.college_id && scheduled) {
+        // Shared locks allow concurrent scores, while finalization takes an exclusive lock.
+        const {
+          rows: [competition],
+        } = await db.query("SELECT closed FROM college_competition FOR SHARE");
+        check(
+          !competition.closed && now() < cutoff,
+          "Voting has closed. Open the results.",
+          409,
+        );
+        await db.query(
+          `INSERT INTO college_scores(college_id,participants) VALUES($1,1)
+          ON CONFLICT(college_id) DO UPDATE SET participants=college_scores.participants+1`,
+          [group.college_id],
+        );
+      }
       await db.query("UPDATE groups SET tallies=$2 WHERE id=$1", [
         id,
         JSON.stringify(group.tallies),
@@ -282,14 +354,12 @@ export function makeApp(now = Date.now) {
   );
   app.use((err, req, res, next) => {
     if (!err.status) console.error("Request failed", err.code || err.name);
-    res
-      .status(err.status || 500)
-      .json({
-        error:
-          err.status && !err.type
-            ? err.message
-            : "Could not save or load this request. Please retry.",
-      });
+    res.status(err.status || 500).json({
+      error:
+        err.status && !err.type
+          ? err.message
+          : "Could not save or load this request. Please retry.",
+    });
   });
   return app;
 }

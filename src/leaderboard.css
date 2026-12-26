@@ -1,0 +1,411 @@
+.college-picker {
+  position: relative;
+}
+.college-picker label {
+  font-size: clamp(17px, 4.5vw, 21px);
+}
+.college-picker small {
+  line-height: 24px;
+}
+.college-search {
+  position: relative;
+  width: 100%;
+}
+.college-search svg {
+  position: absolute;
+  left: 15px;
+  top: 16px;
+  color: #bee0ff;
+}
+.college-search input {
+  padding-left: 45px;
+}
+.selected-college,
+.matches {
+  background: #081c48;
+  border: 1px solid #87c6ff85;
+  border-radius: 16px;
+  color: #f4fbff;
+}
+.selected-college {
+  padding: 0 12px;
+  color: var(--gold);
+}
+.selected-college button {
+  min-height: 50px;
+  text-align: left;
+}
+.selected-college button:first-of-type {
+  flex: 1;
+}
+.matches {
+  margin-top: 5px;
+  overflow: hidden;
+}
+.matches button,
+.matches p {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 11px 14px;
+}
+.matches button:hover,
+.matches button[aria-selected="true"] {
+  background: #214885;
+}
+.matches .suggest {
+  color: var(--gold);
+  border-top: 1px solid #fff3;
+}
+.showdown {
+  color: white;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.showdown.preview {
+  padding: 78px 20px 55px;
+  background:
+    linear-gradient(180deg, #06164855, #061648aa),
+    url("/night.webp") center bottom / cover;
+}
+.showdown-inner {
+  max-width: 740px;
+  margin: auto;
+}
+.showdown .eyebrow {
+  font-size: 12px;
+}
+.showdown h2 {
+  font-size: clamp(40px, 6vw, 68px);
+  margin: 14px auto 24px;
+  line-height: 1;
+  color: #fff9f0;
+}
+.showdown h2 em {
+  display: block;
+  transform: rotate(-3deg);
+  color: var(--gold);
+  font: 700 1.17em/0.92 Caveat;
+}
+.showdown .script {
+  margin: 16px auto 0;
+  font-size: 40px;
+}
+.showdown p {
+  font-size: 17px;
+  text-wrap: balance;
+  margin: 12px auto;
+  color: #e3f2ff;
+}
+.showdown .timer {
+  margin: 14px auto 0;
+}
+.showdown-inner > small,
+.college-card small {
+  display: block;
+  font-size: 13px;
+  color: #c2ddff;
+  margin: 5px 0;
+}
+.home-footer {
+  margin: 0;
+  padding: 18px;
+  text-align: center;
+  background: #071540;
+}
+.empty-stage {
+  padding: 30px 0 12px;
+}
+.empty-stage .art {
+  animation: float-prize 4s ease-in-out infinite;
+}
+.empty-stage h3 {
+  color: var(--gold);
+  margin-top: 10px;
+}
+.ice-podium {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: clamp(4px, 1.1vw, 10px);
+  max-width: 620px;
+  margin: 40px auto 26px;
+  padding-top: 15px;
+  isolation: isolate;
+}
+.place {
+  width: 32%;
+  min-width: 0;
+  --metal: #fff2bf;
+  --base: #e39b35;
+  --shade: #78451b;
+}
+.metal-2 {
+  --metal: #ecfbff;
+  --base: #81b2dd;
+  --shade: #284d85;
+}
+.metal-3 {
+  --metal: #ffc9a1;
+  --base: #c27048;
+  --shade: #692e28;
+}
+.step-1 {
+  order: -1;
+}
+.step-2 {
+  order: 2;
+}
+.cup {
+  position: relative;
+  width: fit-content;
+  margin: 0 auto -5px;
+  z-index: 1;
+  filter: drop-shadow(0 0 16px #ffd57733);
+}
+.cup img:last-child {
+  width: clamp(58px, 8vw, 86px);
+}
+.metal-2 .cup img {
+  filter: grayscale(1) brightness(1.28) drop-shadow(0 2px 3px #183155);
+}
+.metal-3 .cup img {
+  filter: hue-rotate(-18deg) saturate(0.74) brightness(0.88);
+}
+.cup img:first-of-type:not(:last-child) {
+  position: absolute;
+  top: -34%;
+  width: 49%;
+  left: 25%;
+  animation: float-prize 3.4s ease-in-out infinite;
+}
+.cup svg {
+  position: absolute;
+  right: -20%;
+  top: 0;
+  color: var(--gold);
+  animation: glitter 3s ease-in-out infinite;
+}
+@keyframes float-prize {
+  50% {
+    transform: translateY(-5px) rotate(6deg);
+  }
+}
+.plinth {
+  background: linear-gradient(145deg, var(--base), var(--shade) 84%);
+  border: 1px solid var(--metal);
+  border-radius: 15px 15px 9px 9px;
+  box-shadow:
+    inset 0 -5px #0002,
+    0 9px 16px #07143255;
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 141px;
+  padding: 17px 5px 14px;
+  text-shadow: 0 2px 3px #00133380;
+}
+.plinth:before,
+.plinth:after {
+  content: "";
+  position: absolute;
+  background: linear-gradient(white, #d3edff);
+  box-shadow: 0 3px #8bbde899;
+}
+.plinth:before {
+  top: -5px;
+  left: -2%;
+  width: 104%;
+  height: 15px;
+  border-radius: 55% 40% 30% 35%;
+}
+.plinth:after {
+  width: 10px;
+  height: 14px;
+  top: 6px;
+  right: 15%;
+  border-radius: 0 0 90% 70%;
+  box-shadow:
+    -10px -6px #def2ff,
+    5px -5px #d1ebff;
+}
+.metal-1 .plinth {
+  min-height: 176px;
+}
+.metal-3 .plinth {
+  min-height: 126px;
+}
+.plinth b {
+  font: 600 clamp(24px, 4vw, 39px)/1 Fredoka;
+  color: var(--metal);
+}
+.plinth strong {
+  font: 600 clamp(15px, 2.6vw, 21px)/1.08 Fredoka;
+  text-wrap: balance;
+}
+.plinth span {
+  font-size: clamp(12px, 1.6vw, 15px);
+  line-height: 1.25;
+}
+.rank-list,
+.college-card {
+  background: linear-gradient(145deg, #143775f5, #0b2154fa);
+  border-radius: 22px;
+  border: 1px solid #bcdfff45;
+  padding: 12px 20px;
+  margin: 16px auto 0;
+}
+.rank-row,
+.rank-head,
+.friend-line,
+.friend-head {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 55px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  padding: 14px 0;
+}
+.rank-head,
+.friend-head {
+  color: #b8dfff;
+  font-size: 13px;
+}
+.rank-item {
+  border-top: 1px solid #fff2;
+}
+.rank-row {
+  font-size: 17px;
+}
+.rank-row b,
+.friend-line b {
+  color: var(--gold);
+}
+.rank-row strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rank-row[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.rank-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+  margin: 25px auto 0;
+}
+.college-card {
+  margin: 0 auto 16px;
+  width: 100%;
+  padding: 20px 12px;
+  background:
+    linear-gradient(#05194ed9, #102855dd),
+    url("/night.webp") center/cover;
+  text-align: center;
+}
+.college-card h3 {
+  margin: 10px auto;
+  color: var(--gold);
+}
+.college-card p {
+  margin: 8px auto;
+  text-wrap: balance;
+}
+.college-card .rank-actions {
+  margin: 15px auto;
+}
+.college-card .btn {
+  font-size: 15px;
+  padding: 11px 14px;
+  min-height: 45px;
+}
+.friend-board {
+  width: 100%;
+  text-align: center;
+}
+.friend-board .ice-podium {
+  margin: 24px auto 10px;
+}
+.friend-board .cup img:last-child {
+  width: 56px;
+}
+.friend-board .plinth {
+  min-height: 110px;
+}
+.friend-board .plinth strong {
+  color: white;
+  font: 600 16px/1.1 Fredoka;
+}
+.friend-board .metal-1 .plinth {
+  min-height: 136px;
+}
+.friend-board .metal-3 .plinth {
+  min-height: 95px;
+}
+.friend-head,
+.friend-line {
+  grid-template-columns: 1fr 58px 44px;
+  padding: 11px 4px;
+  border-bottom: 1px solid #fff3;
+}
+.friend-line span,
+.friend-head span:not(:first-child) {
+  text-align: center;
+}
+.friend-line small {
+  grid-column: 1/-1;
+  color: #e2eeff;
+  line-height: 1.4;
+}
+.distinction {
+  margin: 20px auto;
+}
+.distinction b {
+  color: var(--gold);
+  font: 600 21px Fredoka;
+}
+@media (max-width: 540px) {
+  .showdown.preview {
+    padding: 48px 12px;
+  }
+  .showdown p {
+    font-size: 15px;
+  }
+  .rank-list {
+    padding: 6px 12px;
+  }
+  .rank-row,
+  .rank-head {
+    grid-template-columns: 39px 1fr auto;
+    font-size: 15px;
+  }
+  .rank-head {
+    font-size: 12px;
+  }
+  .rank-actions .btn {
+    max-width: 100%;
+  }
+  .plinth {
+    padding-inline: 3px;
+  }
+  .college-card .rank-actions {
+    gap: 8px;
+  }
+  .college-card .btn {
+    width: 100%;
+  }
+}
+@media (max-width: 360px) {
+  .college-picker small {
+    float: none;
+    display: block;
+  }
+  .friend-board .plinth strong {
+    font-size: 14px;
+  }
+}

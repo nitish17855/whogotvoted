@@ -20,6 +20,7 @@ import { cutoff } from "./questions";
 const Create = lazy(() => import("./Create"));
 const Group = lazy(() => import("./Group"));
 const Stories = lazy(() => import("./Stories"));
+const Leaderboard = lazy(() => import("./Leaderboard"));
 
 function Snow() {
   return (
@@ -68,7 +69,7 @@ function Header({ home }) {
   }, [audio]);
   return (
     <header>
-      <a href="#/" className="brand">
+      <a href="/#/" className="brand">
         <Art id={6} size={48} />
         <span>
           Friend Group
@@ -81,14 +82,11 @@ function Header({ home }) {
           <button
             className="how"
             onClick={() =>
-              document
-                .querySelector("#how")
-                .scrollIntoView({
-                  behavior: matchMedia("(prefers-reduced-motion: reduce)")
-                    .matches
-                    ? "instant"
-                    : "smooth",
-                })
+              document.querySelector("#how").scrollIntoView({
+                behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+                  ? "instant"
+                  : "smooth",
+              })
             }
           >
             How it works <ChevronDown size={16} />
@@ -201,10 +199,13 @@ function Home({ stats }) {
         <a className="btn primary" href="#/create">
           Create Your Wrapped <ArrowRight />
         </a>
-        <footer>
-          Group data is deleted after 30 days. <a href="#/privacy">Privacy</a>
-        </footer>
       </section>
+      <Suspense fallback={null}>
+        <Leaderboard />
+      </Suspense>
+      <footer className="home-footer">
+        Group data is deleted after 30 days. <a href="#/privacy">Privacy</a>
+      </footer>
     </>
   );
 }
@@ -230,7 +231,9 @@ function Privacy() {
       </p>
       <p>
         We estimate online browsers from the last 90 seconds of activity and
-        keep anonymous platform totals.
+        keep anonymous platform totals. If you represent a college, each
+        completed ballot counts once toward its public score until the deadline.
+        Aggregate college results remain after group deletion.
       </p>
       <a className="btn ghost" href="#/">
         Back home
@@ -268,7 +271,8 @@ function App() {
     };
   }, []);
   const [, page, id, view] = path.split("/");
-  const home = !page;
+  const leaderboard = location.pathname.replace(/\/$/, "") === "/leaderboard";
+  const home = !page && !leaderboard;
   return (
     <MotionConfig reducedMotion="user">
       <div className={"scene " + (home ? "landing" : "inside")}>
@@ -281,8 +285,10 @@ function App() {
           transition={{ duration: 0.3 }}
         >
           <Suspense fallback={<p className="loading">Unwrapping…</p>}>
-            {page === "create" ? (
-              <Create />
+            {leaderboard ? (
+              <Leaderboard full />
+            ) : page === "create" ? (
+              <Create referral={id} />
             ) : page === "privacy" ? (
               <Privacy />
             ) : page === "sample" ? (

@@ -10,10 +10,19 @@ import {
 } from "lucide-react";
 import { read, save, api, Art, useAction, Warning } from "./shared";
 import { questions } from "./questions";
+import CollegePicker from "./CollegePicker";
+import { resolveCollege } from "./colleges";
 const defaults = questions.map((q) => q.prompt);
 const initial = { name: "", names: [], prompts: defaults, input: "" };
-export default function Create() {
-  const [draft, setDraft] = useState(() => read("draft", initial));
+export default function Create({ referral }) {
+  const [draft, setDraft] = useState(() => {
+    const saved = read("draft", initial);
+    const college = resolveCollege(referral);
+    return college ? { ...saved, college: college.id } : saved;
+  });
+  useEffect(() => {
+    if (referral) history.replaceState(null, "", "/#/create");
+  }, [referral]);
   const { name, names, prompts, input } = draft;
   const [editing, setEditing] = useState(-1),
     [note, setNote] = useState("");
@@ -88,6 +97,7 @@ export default function Create() {
         host,
         name: name.trim(),
         names: roster,
+        college: draft.college,
         prompts,
       });
       save("pending", null);
@@ -110,6 +120,10 @@ export default function Create() {
             onChange={(e) => update({ name: e.target.value })}
           />
         </label>
+        <CollegePicker
+          value={draft.college}
+          onChange={(college) => update({ college })}
+        />
         <label htmlFor="names">
           Your friends <small>{names.length} / 30</small>
         </label>

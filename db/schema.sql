@@ -30,3 +30,21 @@ CREATE INDEX IF NOT EXISTS presence_time ON presence(touched);
 CREATE TABLE IF NOT EXISTS totals (singleton boolean PRIMARY KEY CHECK(singleton),groups int DEFAULT 0,participants int DEFAULT 0,votes bigint DEFAULT 0);
 INSERT INTO totals(singleton) VALUES(true) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS requests (bucket text PRIMARY KEY,expires timestamptz NOT NULL,hits int NOT NULL);
+
+-- College totals survive the removal of all private group records.
+ALTER TABLE groups ADD COLUMN IF NOT EXISTS college_id text;
+CREATE TABLE IF NOT EXISTS college_scores (
+ college_id text PRIMARY KEY,
+ participants bigint NOT NULL CHECK (participants > 0)
+);
+CREATE INDEX IF NOT EXISTS college_order ON college_scores(participants DESC, college_id);
+CREATE TABLE IF NOT EXISTS college_competition (
+ singleton boolean PRIMARY KEY CHECK(singleton),
+ closed boolean NOT NULL DEFAULT false
+);
+INSERT INTO college_competition(singleton) VALUES (true) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS college_suggestions (
+ normalized text PRIMARY KEY,
+ name text NOT NULL,
+ submitted timestamptz NOT NULL DEFAULT now()
+);

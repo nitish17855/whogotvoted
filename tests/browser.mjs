@@ -1,4 +1,5 @@
 import { chromium, webkit } from "playwright";
+import "./local-db.js";
 import { randomUUID } from "node:crypto";
 import { readFile, mkdir } from "node:fs/promises";
 import express from "express";
@@ -18,6 +19,9 @@ await pool.query(await readFile("db/schema.sql", "utf8"));
 let now = cutoff;
 const app = express();
 app.use(makeApp(() => now));
+app.get("/leaderboard", (req, res) =>
+  res.sendFile("index.html", { root: "dist" }),
+);
 app.use(express.static("dist"));
 const server = app.listen(0, "127.0.0.1");
 const browser = process.argv.includes("--webkit")
@@ -45,9 +49,105 @@ async function snap(p, key) {
 }
 const click = (p, n) => p.getByRole("button", { name: n, exact: true }).click();
 const p = await page();
+async function competitionFlow() {
+  const voter = await page(390, 844);
+  await voter.goto(base + "#/create");
+  const field = voter.getByRole("combobox");
+  await field.fill("NIT JSR");
+  await snap(voter, "autocomplete");
+  await voter.getByRole("option", { name: "NIT Jamshedpur" }).click();
+  await voter.locator("#names").fill("Alice,Bob,Chris");
+  await voter.locator("#names").press("Enter");
+  for (let i = 15; i > 3; i--) await click(voter, "Delete question " + i);
+  await click(voter, "Create My Wrapped");
+  await click(voter, "Start voting");
+  await voter.locator(".person").first().click();
+  await voter.locator(".question").waitFor();
+  for (let i = 0; i < 3; i++) {
+    await voter.locator(".person").first().click();
+    await voter.waitForTimeout(350);
+  }
+  await click(voter, "Lock My Votes");
+  await voter.locator(".college-card").waitFor();
+  await voter.locator(".college-card").scrollIntoViewIfNeeded();
+  await snap(voter, "personal");
+  const href = await voter.locator(".college-card a").getAttribute("href");
+  const text = new URL(href).searchParams.get("text");
+  assert(
+    text.includes("NIT Jamshedpur") &&
+      text.includes("WhoGotVoted") &&
+      !text.includes("/g/"),
+  );
+  const link = text.split("\n").at(-1);
+  const ref = await page(320, 740);
+  await ref.goto(link);
+  await ref.locator(".selected-college").getByText("NIT Jamshedpur").waitFor();
+  await click(ref, "Remove college");
+  await ref.getByRole("combobox").fill("IITB");
+  await ref.getByRole("option", { name: "IIT Bombay" }).click();
+  await snap(ref, "referral");
+  const pending = voter.waitForEvent("download");
+  await click(voter, "Save Story");
+  const file = await pending;
+  const png = await readFile(await file.path());
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080, 1920]);
+  await file.saveAs("qa/college.png");
+  await voter.close();
+  await ref.goto(base + "leaderboard");
+  await ref.locator(".rank-row").first().waitFor();
+  await snap(ref, "rank-small");
+  await ref.getByRole("searchbox").fill("NIT JSR");
+  assert.equal(await ref.locator(".rank-row").count(), 1);
+  await ref.getByRole("searchbox").fill("");
+  await ref.setViewportSize({ width: 1240, height: 940 });
+  await snap(ref, "rank-wide");
+  await ref.close();
+}
 try {
-  now = Date.now();
+  now = cutoff - 86400000;
+  await p.goto(base + "leaderboard");
+  await p.getByText("The podium is wide open").waitFor();
+  await snap(p, "empty-college");
+  await p.goto("about:blank");
+  // Isolated competitors submit ballots through the same API as the UI.
+  const colleges = [
+    "IIT Bombay",
+    "BITS Goa",
+    "VIT Vellore",
+    "DTU",
+    "IIIT Delhi",
+    "IIT Delhi",
+    "NIT Trichy",
+    "NSUT",
+    "NIT Patna",
+    "IIT Kanpur",
+  ];
+  async function post(path, body) {
+    const result = await p.request.post(base + "api/" + path, { data: body });
+    assert(result.ok(), await result.text());
+  }
+  for (const [i, college] of colleges.entries()) {
+    const id = randomUUID();
+    await post("groups", {
+      id,
+      host: randomUUID(),
+      names: ["One", "Two", "Three", "Four"],
+      prompts: ["A", "B", "C"],
+      college,
+    });
+    for (let slot = 0; slot < Math.max(1, 4 - i); slot++) {
+      await post("groups/" + id + "/join", { slot });
+      await post("groups/" + id + "/vote", {
+        slot,
+        key: randomUUID(),
+        answers: [(slot + 1) % 4, null, null],
+      });
+    }
+  }
+  await competitionFlow();
   await p.goto(base);
+  await p.locator(".rank-row").first().waitFor();
+  assert.equal(await p.locator(".rank-row").count(), 10);
   await p.waitForTimeout(800);
   await snap(p, "landing");
   await p.setViewportSize({ width: 1440, height: 900 });
@@ -142,6 +242,11 @@ try {
   }
   await download("Save card", "card");
   for (let i = 0; i < 4; i++) await click(p, "Next story");
+  await p.getByRole("heading", { name: "Group leaderboard" }).waitFor();
+  await p.getByText("Main Character of 2026").waitFor({ state: "attached" });
+  await snap(p, "friend-board");
+  await download("Rank poster", "friend-poster");
+  await click(p, "Next story");
   await download("Poster", "poster");
   await snap(p, "final");
   console.log("recap and images OK");
@@ -167,6 +272,9 @@ try {
   await narrow.reload();
   await narrow.getByText("No ballots this time").waitFor();
   console.log("scheduled reveal verified");
+  await narrow.goto(base + "leaderboard");
+  await narrow.getByText("College champion").waitFor();
+  await snap(narrow, "champion");
   console.log("console errors", errors);
   assert.equal(errors.length, 0);
 } catch (e) {
