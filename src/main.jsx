@@ -15,8 +15,12 @@ import "@fontsource/fredoka/latin-700.css";
 import "@fontsource/caveat/latin-700.css";
 import "./style.css";
 import "./forms.css";
+import "./return.css";
+import { useHistory, YourWrapped } from "./History";
 import { api, read, save, Art, Countdown } from "./shared";
 import { cutoff } from "./questions";
+import { observeVisit } from "./activity";
+observeVisit();
 const Create = lazy(() => import("./Create"));
 const Group = lazy(() => import("./Group"));
 const Stories = lazy(() => import("./Stories"));
@@ -104,6 +108,8 @@ function Header({ home }) {
   );
 }
 function Home({ stats }) {
+  const history = useHistory();
+  const live = history.rows.filter((g) => g.closed).length;
   const late = Date.now() + (stats?.offset || 0) >= cutoff;
   return (
     <>
@@ -143,7 +149,31 @@ function Home({ stats }) {
               <Play fill="currentColor" size={17} /> See a Sample Wrapped
             </a>
           </div>
-          <Countdown compact offset={stats?.offset} />
+          {history.rows.length ? (
+            <button
+              className={"saved-jump " + (live ? "ready" : "")}
+              onClick={() =>
+                document
+                  .getElementById("your-wrapped")
+                  .scrollIntoView({
+                    behavior: matchMedia("(prefers-reduced-motion: reduce)")
+                      .matches
+                      ? "instant"
+                      : "smooth",
+                  })
+              }
+            >
+              🎁{" "}
+              {live
+                ? live === 1
+                  ? "Your Wrapped is live!"
+                  : live + " recaps are live!"
+                : "Your Wrapped · " + history.rows.length}{" "}
+              <ChevronDown size={18} />
+            </button>
+          ) : (
+            <Countdown compact offset={stats?.offset} />
+          )}
         </div>
         <img
           className="gang"
@@ -151,25 +181,34 @@ function Home({ stats }) {
           src="/friends.webp"
         />
       </section>
+      <YourWrapped {...history} />
       <section id="how">
+        {stats && (
+          <div className="proof">
+            <h3>
+              {stats.votes.toLocaleString()}{" "}
+              {stats.votes === 1 ? "vote" : "votes"}.{" "}
+              {stats.groups.toLocaleString()}{" "}
+              {stats.groups === 1 ? "friend group" : "friend groups"}.
+            </h3>
+            <span>
+              {stats.votes
+                ? "An alarming amount of honesty."
+                : "Democracy is getting personal."}
+            </span>
+          </div>
+        )}
         <div className="metrics">
-          {["Online now", "Groups created", "Friends joined", "Votes cast"].map(
-            (label, i) => (
-              <div key={label}>
-                <strong>
-                  {stats
-                    ? [
-                        stats.online,
-                        stats.groups,
-                        stats.participants,
-                        stats.votes,
-                      ][i].toLocaleString()
-                    : "—"}
-                </strong>
-                <span>{label}</span>
-              </div>
-            ),
-          )}
+          {["Online now", "Friends joined"].map((label, i) => (
+            <div key={label}>
+              <strong>
+                {stats
+                  ? [stats.online, stats.participants][i].toLocaleString()
+                  : "—"}
+              </strong>
+              <span>{label}</span>
+            </div>
+          ))}
         </div>
         <h2>How it works</h2>
         <div className="steps">
@@ -226,14 +265,22 @@ function Privacy() {
       <p>
         Group records expire 30 days after creation and are removed in daily
         cleanup. Downloads stay with the recipient. Your browser stores drafts,
-        a random visitor ID and any host keys. Clearing site data removes them
-        and ends host access.
+        group and participant names, links, last access times, a random visitor
+        ID and any host keys. Removing a homepage entry hides it on this browser
+        and keeps host access. Clearing site data removes these records and ends
+        host access.
       </p>
       <p>
         We estimate online browsers from the last 90 seconds of activity and
         keep anonymous platform totals. If you represent a college, each
         completed ballot counts once toward its public score until the deadline.
-        Aggregate college results remain after group deletion.
+        Aggregate college results remain after group deletion. We count sharing
+        actions and use a temporary referral token to measure visits that lead
+        to a new group. It expires within 24 hours in the browser. We count
+        returning browsers using local site storage and a hashed identifier
+        retained for 30 days after return. We count recap opens by browser and
+        completed roster entry until group deletion. Totals may remain. Name
+        selection only personalizes results.
       </p>
       <a className="btn ghost" href="#/">
         Back home
@@ -246,6 +293,7 @@ function App() {
     [stats, setStats] = useState(null);
   useEffect(() => {
     function route() {
+      observeVisit();
       setPath(location.hash);
       window.scrollTo(0, 0);
     }

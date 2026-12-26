@@ -38,14 +38,23 @@ const sample = {
   ],
   predictions: [],
 };
-export default function Stories({ group = sample }) {
+export default function Stories({ group = sample, personal, back }) {
   const demo = group === sample;
   const summary = useMemo(() => summarize(group), [group]);
   const { awards, participants, most, stars, closest, unanimous, votes } =
     summary;
-  const slides = participants
-    ? ["intro", "stats", ...awards, ...group.predictions, "standings", "final"]
-    : ["empty"];
+  const slides = personal
+    ? personal.won
+    : participants
+      ? [
+          "intro",
+          "stats",
+          ...awards,
+          ...group.predictions,
+          "standings",
+          "final",
+        ]
+      : ["empty"];
   const [index, setIndex] = useState(demo ? 2 : 0),
     [auto, setAuto] = useState(false),
     [hold, setHold] = useState(false);
@@ -139,7 +148,16 @@ export default function Stories({ group = sample }) {
           ))}
         </div>
         <div className="row storybar">
-          <b>{demo ? "Sample Wrapped" : group.name}</b>
+          {back && (
+            <button
+              className="icon"
+              aria-label="Back to results"
+              onClick={back}
+            >
+              <ChevronLeft />
+            </button>
+          )}
+          <b>{demo ? "Sample Wrapped" : personal ? "My awards" : group.name}</b>
           {!last && (
             <button
               className="icon"
@@ -367,7 +385,12 @@ export default function Stories({ group = sample }) {
             </button>
           )}
         </div>
-        {(last || demo) && (
+        {last && personal && (
+          <button className="link" onClick={back}>
+            Back to My Wrapped
+          </button>
+        )}
+        {(last || demo) && !personal && (
           <a className="link" href="#/create">
             Create your own Wrapped <ArrowRight size={18} />
           </a>

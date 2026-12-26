@@ -321,6 +321,19 @@ h1 em:after {
   color: var(--ink);
   padding: 50px 20px 24px;
 }
+.proof {
+  margin: 0 auto 26px;
+  text-align: center;
+}
+.proof span {
+  display: block;
+  font: 700 30px/1.1 Caveat;
+  color: #305492;
+  margin-top: 6px;
+}
+#how .metrics {
+  max-width: 470px;
+}
 .metrics,
 .steps {
   display: flex;

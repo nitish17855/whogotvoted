@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import { read, save, api, Art, useAction, Warning } from "./shared";
 import { questions } from "./questions";
+import { attribution } from "./activity";
+import { remember } from "./History";
 import CollegePicker from "./CollegePicker";
 import { resolveCollege } from "./colleges";
 const defaults = questions.map((q) => q.prompt);
@@ -93,6 +95,7 @@ export default function Create({ referral }) {
         throw Error("Allow site storage to save your private host key.");
       save("pending", { id, host });
       await api("groups", {
+        ...attribution(),
         id,
         host,
         name: name.trim(),
@@ -101,6 +104,7 @@ export default function Create({ referral }) {
         prompts,
       });
       save("pending", null);
+      remember(id, name.trim());
       save("draft", null);
       location.hash = "/g/" + id + "/invite";
     });

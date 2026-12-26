@@ -17,6 +17,24 @@ Run the additive schema migration on the target database before releasing the ne
 
 The public table at `/leaderboard` counts completed roster slots through December 31, 2026 at 6 PM IST. A submission that skips all questions still completes the ballot. Scores survive group deletion. The private leaderboard uses revealed vote totals. The smallest positive vote difference decides the Dark Horse award.
 
+## Story sharing and local analytics
+
+Apply the additive schema before deploying the API. Restart the separate local Wrapped Admin server to load its updated report. Sharing counts start at migration. The dashboard uses retained groups for participation ratios and displays a dash for unavailable denominators.
+
+An invitation, tagged college link or Story QR starts an anonymous referral visit lasting up to 24 hours in the tab. Conversion counts visits with at least one new group. Further creations count toward referred groups. The daily cleanup removes visit tokens older than 48 hours. A returning browser has an existing visitor ID when a fresh tab session begins. Analytics events are best effort. The browser can report a native handoff or a file download request. Publication and delivery are unknown.
+
+The QR in `public/story-qr.png` links to `https://whogotvoted.vercel.app/?via=story`. The personal count excludes skipped questions and stays in browser storage. Voters without a saved count can share group progress.
+
+## Returning for results
+
+The original `/#/g/<uuid>` works until the group's 30-day expiry. The browser discovers existing `host:` and `member:` entries and adds per-group `wrapped:` metadata. A group ID reconstructs the link. The homepage sends only IDs and selected roster slots in batches to `POST /api/history`. Removing a homepage entry hides it and preserves the independent host key, ballot state and voting record. When storage is blocked, selections last only for the current page. Keep the original link private, including in calendars and chats.
+
+For scheduled groups the API unlocks at 12:30 UTC on December 31, 2026. Waiting rooms recheck at the deadline and on browser resume. The .ics export includes a stable UID for each group and an alert at event start. Calendar apps control actual notifications. The Google Calendar link opens a draft. Later groups keep manual host reveal.
+
+Apply `db/schema.sql` before deploying. Return metrics start at migration. The local ADMIN report counts unique browser/group pairs and separate personal views including reopens. The estimated return rate divides distinct completed roster entries whose profile was opened by all completed entries in retained revealed groups. Name selection is unverified. Group-specific deduplication records expire with groups, and hashed returning browser identifiers expire after 30 days. Only counters persist. Reminder clicks and initiated downloads do not confirm a save or delivery.
+
+After building, run `npm run test:browser -- --returns` or append `--webkit` for the focused return tests. The suite injects a simulated server clock into the loopback test app, uses disposable PostgreSQL schemas and never changes the production clock.
+
 ## Check a release
 
 - Run `npm test` against the local database. Tests create and drop a unique schema. Use a local database role that can create schemas.

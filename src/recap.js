@@ -6,9 +6,11 @@ export function summarize(group) {
     const total = counts.reduce((a, b) => a + b, 0);
     const high = Math.max(...counts);
     const winners = [];
+    const winnerIds = [];
     counts.forEach((count, i) => {
       if (high && count === high) {
         winners.push(members[i].name);
+        winnerIds.push(i);
         scores[i]++;
       }
     });
@@ -19,6 +21,7 @@ export function summarize(group) {
       high,
       margin: high - second,
       winners,
+      winnerIds,
       ratio: total ? high / total : 0,
       gap: total ? (high - second) / total : 1,
       result: high
@@ -56,7 +59,7 @@ function friendStandings(members, tallies, awards) {
   const rows = members
     .map(({ name }, id) => {
       const titles = awards
-        .filter((a) => a.winners.includes(name))
+        .filter((a) => a.winnerIds.includes(id))
         .map((a) => (a.title === "The Group Verdict" ? a.prompt : a.title));
       return {
         id,
@@ -105,3 +108,26 @@ function friendStandings(members, tallies, awards) {
   return { rows, achievements };
 }
 export const themes = ["#411369", "#113879", "#70203d", "#0b5359"];
+export function personalRecap(group, summary, slot) {
+  const row = summary.friends.rows.find((r) => r.id === slot);
+  if (!row) return null;
+  const categories = summary.awards
+    .map((a, i) => {
+      const count = group.tallies[i][slot];
+      return {
+        title: a.title === "The Group Verdict" ? a.prompt : a.title,
+        count,
+        ratio: a.total ? count / a.total : 0,
+      };
+    })
+    .filter((c) => c.count > 0);
+  const highest = Math.max(0, ...categories.map((c) => c.count));
+  return {
+    ...row,
+    rank: summary.votes ? row.rank : null,
+    won: summary.awards.filter((a) => a.winnerIds.includes(slot)),
+    share: summary.votes ? row.votes / summary.votes : 0,
+    bestShare: Math.max(0, ...categories.map((c) => c.ratio)),
+    favorites: categories.filter((c) => c.count === highest),
+  };
+}

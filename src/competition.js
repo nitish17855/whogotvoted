@@ -37,13 +37,13 @@ export function whatsapp(row, closed) {
       row.points +
       " participants!\n" +
       location.origin +
-      "/leaderboard"
+      "/leaderboard?via=college"
     : row.name +
       " is currently #" +
       row.rank +
       " on WhoGotVoted! 🎓\n\n" +
       row.message +
       "\n\nCreate your group’s 2026 Wrapped and represent our college.\n" +
-      referral(row.id);
+      referral(row.id).replace("/#/", "/?via=college#/");
   return "https://wa.me/?text=" + encodeURIComponent(text);
 }

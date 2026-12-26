@@ -41,6 +41,35 @@ async function transact(fn) {
   }
 }
 const day = 86400000;
+function status(group, time) {
+  const scheduled = group.created.getTime() < cutoff;
+  return { scheduled, closed: scheduled ? time >= cutoff : group.revealed };
+}
+const returnEvents = new Map([
+  ["results-copy", "copy_clicks"],
+  ["calendar", "calendar_clicks"],
+  ["results-whatsapp", "whatsapp_saves"],
+  ["personal-download", "personal_downloads"],
+]);
+// The landing request and first creation can race. Count each visit once in either order.
+async function referralVisit(db, token, converted) {
+  const inserted = await db.query(
+    "INSERT INTO sharing_visits(token,converted) VALUES($1,$2) ON CONFLICT DO NOTHING",
+    [token, converted],
+  );
+  let firstConversion = converted && inserted.rowCount === 1;
+  if (converted && !firstConversion) {
+    const updated = await db.query(
+      "UPDATE sharing_visits SET converted=true WHERE token=$1 AND NOT converted",
+      [token],
+    );
+    firstConversion = updated.rowCount === 1;
+  }
+  await db.query(
+    "UPDATE sharing_metrics SET referral_visits=referral_visits+$1, converted_visits=converted_visits+$2, referred_groups=referred_groups+$3",
+    [inserted.rowCount, Number(firstConversion), Number(converted)],
+  );
+}
 export function makeApp(now = Date.now, { preview = false } = {}) {
   const app = express();
   app.disable("x-powered-by");
@@ -60,13 +89,15 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
         ? req.headers["x-real-ip"] || req.ip
         : req.ip;
       const category =
-        req.path === "/groups"
-          ? "creation"
-          : req.path === "/colleges/suggest"
-            ? "suggest"
-            : req.path.endsWith("/vote")
-              ? "vote"
-              : "actions";
+        req.path === "/activity"
+          ? "activity"
+          : req.path === "/groups"
+            ? "creation"
+            : req.path === "/colleges/suggest"
+              ? "suggest"
+              : req.path.endsWith("/vote")
+                ? "vote"
+                : "actions";
       const bucket = hash(ip + Math.floor(Date.now() / 60000) + category);
       const { rows } = await pool.query(
         "INSERT INTO requests VALUES($1,now()+interval '2 minutes',1) ON CONFLICT(bucket) DO UPDATE SET hits=requests.hits+1 RETURNING hits",
@@ -74,7 +105,9 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
       );
       check(
         rows[0].hits <=
-          { creation: 25, suggest: 10, vote: 90, actions: 300 }[category],
+          { creation: 25, suggest: 10, vote: 90, actions: 300, activity: 180 }[
+            category
+          ],
         "Too many attempts. Try again in a minute.",
         429,
       );
@@ -124,6 +157,35 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
       res.set("Cache-Control", "public, max-age=0, s-maxage=" + ttl);
     res.json({ rankings, closed, now: timestamp });
   });
+  app.post("/api/activity", async (req, res) => {
+    const { event, visit } = req.body || {};
+    if (returnEvents.has(event)) {
+      const column = returnEvents.get(event);
+      await pool.query(
+        "UPDATE return_metrics SET " + column + "=" + column + "+1",
+      );
+    } else if (event === "returning") {
+      check(uuid(visit));
+      await pool.query(
+        "INSERT INTO returning_browsers(digest) VALUES($1) ON CONFLICT(digest) DO UPDATE SET seen=now()",
+        [hash("return:" + visit)],
+      );
+    } else if (event === "referral") {
+      check(uuid(visit));
+      await transact((db) => referralVisit(db, visit, false));
+    } else {
+      const events = new Map([
+        ["share", "share_clicks=share_clicks+1"],
+        ["native", "native_handoffs=native_handoffs+1"],
+        ["download", "downloads=downloads+1"],
+        ["whatsapp", "whatsapp=whatsapp+1"],
+        ["another", "create_another=create_another+1"],
+      ]);
+      check(events.has(event));
+      await pool.query("UPDATE sharing_metrics SET " + events.get(event));
+    }
+    res.sendStatus(204);
+  });
   app.get("/api/cleanup", async (req, res) => {
     check(
       process.env.CRON_SECRET &&
@@ -133,6 +195,9 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
     );
     await pool.query(
       "DELETE FROM groups WHERE created <= now()-interval '30 days'; DELETE FROM presence WHERE touched<=now()-interval '90 seconds'; DELETE FROM requests WHERE expires<=now()",
+    );
+    await pool.query(
+      "DELETE FROM sharing_visits WHERE started<now()-interval '48 hours'; DELETE FROM returning_browsers WHERE seen<=now()-interval '30 days'",
     );
     res.json({ ok: true });
   });
@@ -208,8 +273,104 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
         [id, roster],
       );
       await db.query("UPDATE totals SET groups=groups+1");
+      if (uuid(req.body.visit)) await referralVisit(db, req.body.visit, true);
+      if (req.body.returning === true)
+        await db.query(
+          "UPDATE sharing_metrics SET returning_groups=returning_groups+1",
+        );
     });
     res.json({ id });
+  });
+  // Read only the progress for known invitation IDs, never the recap or credentials.
+  app.post("/api/history", async (req, res) => {
+    const entries = req.body?.entries;
+    check(
+      Array.isArray(entries) &&
+        entries.length <= 100 &&
+        entries.every(
+          (e) =>
+            uuid(e?.id) &&
+            (e.slot == null ||
+              (Number.isInteger(e.slot) && e.slot >= 0 && e.slot < 30)),
+        ),
+    );
+    const time = now();
+    const { rows } = await pool.query(
+      `
+      SELECT g.id,g.name,g.created,g.revealed, count(*)::int AS total,
+        count(*) FILTER (WHERE m.completed)::int AS done,
+        max(m.name) FILTER (WHERE m.slot=h.slot) AS participant,
+        bool_or(m.completed AND m.slot=h.slot) AS completed
+      FROM unnest($1::uuid[],$2::smallint[]) WITH ORDINALITY AS h(id,slot,pos)
+      JOIN groups g ON g.id=h.id JOIN members m ON m.group_id=g.id
+      WHERE g.created > $3 GROUP BY h.pos,g.id`,
+      [
+        entries.map((e) => e.id),
+        entries.map((e) => e.slot),
+        new Date(time - 30 * day),
+      ],
+    );
+    res.json({
+      now: time,
+      groups: rows.map((g) => ({
+        id: g.id,
+        name: g.name,
+        total: g.total,
+        done: g.done,
+        participant: g.participant,
+        completed: !!g.completed,
+        ...status(g, time),
+      })),
+    });
+  });
+  app.post("/api/groups/:id/recap", async (req, res) => {
+    const id = req.params.id.toLowerCase();
+    const { visitor, slot } = req.body || {};
+    check(
+      uuid(id) &&
+        uuid(visitor) &&
+        (slot === undefined ||
+          (Number.isInteger(slot) && slot >= 0 && slot < 30)),
+    );
+    await transact(async (db) => {
+      const {
+        rows: [group],
+      } = await db.query(
+        "SELECT created,revealed FROM groups WHERE id=$1 FOR SHARE",
+        [id],
+      );
+      const time = now();
+      check(
+        group && time < group.created.getTime() + 30 * day,
+        "Invitation unavailable.",
+        404,
+      );
+      check(status(group, time).closed, "Results are locked.", 409);
+      // A personalized view also counts as opening this group's recap.
+      const view = await db.query(
+        "INSERT INTO recap_visits VALUES ($1,'browser',$2) ON CONFLICT DO NOTHING",
+        [id, hash(id + ":" + visitor)],
+      );
+      if (slot !== undefined) {
+        const {
+          rows: [member],
+        } = await db.query(
+          "SELECT completed FROM members WHERE group_id=$1 AND slot=$2",
+          [id, slot],
+        );
+        check(member);
+        if (member.completed)
+          await db.query(
+            "INSERT INTO recap_visits VALUES ($1,'completed',$2) ON CONFLICT DO NOTHING",
+            [id, hash(id + ":" + slot)],
+          );
+      }
+      await db.query(
+        "UPDATE return_metrics SET group_views=group_views+$1, personal_views=personal_views+$2",
+        [view.rowCount, Number(slot !== undefined)],
+      );
+    });
+    res.sendStatus(204);
   });
   async function groupRequest(req, res) {
     const { id, action } = req.params;
@@ -227,8 +388,8 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
         "This group has expired or the invitation is invalid.",
         404,
       );
-      const scheduled = group.created.getTime() < cutoff;
-      const open = scheduled ? time < cutoff : !group.revealed;
+      const { scheduled, closed } = status(group, time);
+      const open = !closed;
       const { rows: members } = await db.query(
         "SELECT slot,name,completed,joined,prediction_key FROM members WHERE group_id=$1 ORDER BY slot",
         [id],

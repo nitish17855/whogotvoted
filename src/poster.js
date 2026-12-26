@@ -1,6 +1,7 @@
 import { themes } from "./recap";
 import { snapshotTime } from "./competition";
-function loadImage(path) {
+import { track } from "./activity";
+export function loadImage(path) {
   const img = new Image();
   img.src = path;
   return img.decode().then(() => img);
@@ -194,7 +195,7 @@ export async function renderRankPoster({ college, now, closed, group, rows }) {
   text(location.origin, 1655, 38, 70);
   return png(canvas, college ? "college-rank.png" : "group-leaderboard.png");
 }
-function png(canvas, filename) {
+export function png(canvas, filename) {
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) =>
       blob
@@ -204,9 +205,11 @@ function png(canvas, filename) {
   );
 }
 export async function sendFile(file, share) {
+  if (share) track("share");
   if (share && navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });
+      track("native");
       return;
     } catch (e) {
       if (e.name === "AbortError") return;
@@ -217,5 +220,7 @@ export async function sendFile(file, share) {
   a.download = file.name;
   a.href = url;
   a.click();
+  track("download");
+  if (file.name === "my-wrapped.png") track("personal-download");
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

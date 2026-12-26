@@ -13,6 +13,7 @@ import { competition, referral, whatsapp, snapshotTime } from "./competition";
 import { searchColleges } from "./colleges";
 import { cutoff } from "./questions";
 import Podium from "./Podium";
+import { track } from "./activity";
 
 function useStandings(fresh = false) {
   const [snapshot, setSnapshot] = useState();
@@ -71,6 +72,7 @@ function CollegeCard({ snapshot, id }) {
           target="_blank"
           rel="noreferrer"
           href={whatsapp(row, closed)}
+          onClick={() => track("whatsapp")}
         >
           <MessageCircle size={18} /> Share with your college
         </a>

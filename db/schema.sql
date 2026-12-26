@@ -48,3 +48,49 @@ CREATE TABLE IF NOT EXISTS college_suggestions (
  name text NOT NULL,
  submitted timestamptz NOT NULL DEFAULT now()
 );
+
+-- No group IDs, voter identities, captions or ballot data enter these counters.
+CREATE TABLE IF NOT EXISTS sharing_metrics (
+ singleton boolean PRIMARY KEY CHECK(singleton),
+ started timestamptz NOT NULL DEFAULT now(),
+ share_clicks bigint NOT NULL DEFAULT 0,
+ native_handoffs bigint NOT NULL DEFAULT 0,
+ downloads bigint NOT NULL DEFAULT 0,
+ whatsapp bigint NOT NULL DEFAULT 0,
+ create_another bigint NOT NULL DEFAULT 0,
+ referral_visits bigint NOT NULL DEFAULT 0,
+ converted_visits bigint NOT NULL DEFAULT 0,
+ referred_groups bigint NOT NULL DEFAULT 0,
+ returning_groups bigint NOT NULL DEFAULT 0
+);
+INSERT INTO sharing_metrics(singleton) VALUES(true) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS sharing_visits (
+ token uuid PRIMARY KEY,
+ converted boolean NOT NULL DEFAULT false,
+ started timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sharing_visit_age ON sharing_visits(started);
+
+-- Start at installation. No historical views are inferred from ballots.
+CREATE TABLE IF NOT EXISTS return_metrics (
+ singleton boolean PRIMARY KEY CHECK(singleton),
+ started timestamptz NOT NULL DEFAULT now(),
+ copy_clicks bigint NOT NULL DEFAULT 0,
+ calendar_clicks bigint NOT NULL DEFAULT 0,
+ whatsapp_saves bigint NOT NULL DEFAULT 0,
+ personal_downloads bigint NOT NULL DEFAULT 0,
+ personal_views bigint NOT NULL DEFAULT 0,
+ group_views bigint NOT NULL DEFAULT 0
+);
+INSERT INTO return_metrics(singleton) VALUES(true) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS returning_browsers (
+ digest text PRIMARY KEY,
+ seen timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS browser_age ON returning_browsers(seen);
+CREATE TABLE IF NOT EXISTS recap_visits (
+ group_id uuid REFERENCES groups ON DELETE CASCADE,
+ kind text NOT NULL CHECK(kind IN ('browser','completed')),
+ digest text NOT NULL,
+ PRIMARY KEY(group_id,kind,digest)
+);

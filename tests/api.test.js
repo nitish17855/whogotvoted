@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { cutoff } from "../src/questions.js";
+import { personalRecap } from "../src/recap.js";
+import { calendar } from "../src/calendar.js";
 import { summarize } from "../src/recap.js";
 import { competition } from "../src/competition.js";
 import { searchColleges } from "../src/colleges.js";
@@ -85,7 +87,7 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
           }
         : { headers },
     );
-    const response = await res.json();
+    const response = res.status === 204 ? null : await res.json();
     assert.equal(res.status, status, JSON.stringify(response));
     return response;
   }
@@ -93,6 +95,8 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
   for (let i = 0; i < 2; i++)
     assert.equal((await request("presence", { visitor })).online, 1);
   const setup = {
+    visit: randomUUID(),
+    returning: true,
     id: randomUUID(),
     host: randomUUID(),
     name: "Snow",
@@ -102,6 +106,21 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
   await request("groups", { ...setup, names: ["A", "b", " B "] }, 400);
   await request("groups", setup);
   await request("groups", setup);
+  await request("activity", { event: "referral", visit: setup.visit }, 204);
+  await request("activity", { event: "whatsapp" }, 204);
+  await request("activity", { event: "forged" }, 400);
+  const {
+    rows: [metrics],
+  } = await pool.query("SELECT * FROM sharing_metrics");
+  for (const key of [
+    "referral_visits",
+    "converted_visits",
+    "referred_groups",
+    "returning_groups",
+    "whatsapp",
+  ])
+    assert.equal(Number(metrics[key]), 1);
+  assert.equal(Number(metrics.native_handoffs), 0);
   const path = "groups/" + setup.id;
   const early = await request(path);
   assert.equal(early.scheduled, true);
@@ -134,6 +153,26 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
     answers: [0, null, 2],
   });
   assert.equal((await request(path)).predictions, undefined);
+  const history = {
+    entries: [{ id: setup.id, slot: 0 }, { id: randomUUID() }],
+  };
+  const saved = await request("history", history);
+  assert.deepEqual(saved.groups, [
+    {
+      id: setup.id,
+      name: "Snow",
+      participant: "A",
+      completed: true,
+      done: 2,
+      total: 3,
+      closed: false,
+      scheduled: true,
+    },
+  ]);
+  await request(path + "/recap", { visitor, slot: 0 }, 409);
+  await pool.query(
+    await readFile(new URL("../db/schema.sql", import.meta.url), "utf8"),
+  );
   time = cutoff;
   await request(path + "/join", { slot: 2 }, 409);
   await request(path + "/vote", { slot: 0, key, answers: [1, 1, 1] }, 409);
@@ -143,6 +182,57 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
   assert.deepEqual(awards[0].winners, ["A", "B"]);
   assert.equal(awards[1].total, 0);
   assert.equal(awards[2].ratio, 1);
+  const me = personalRecap(closed, summarize(closed), 0);
+  assert.equal(me.wins, 1);
+  assert.equal(me.votes, 1);
+  assert.equal(me.rank, 2);
+  assert.equal(me.share, 0.25);
+  assert.equal(me.bestShare, 0.5);
+  assert.equal(me.favorites.length, 1);
+  assert.equal((await request("history", history)).groups[0].closed, true);
+  for (const slot of [0, 0, 1, 2, undefined])
+    await request(path + "/recap", { visitor, slot }, 204);
+  await request(path + "/recap", { visitor, slot: 4 }, 400);
+  assert.equal(
+    (await pool.query("SELECT * FROM recap_visits WHERE kind='completed'"))
+      .rowCount,
+    2,
+  );
+  for (const event of [
+    "returning",
+    "returning",
+    "calendar",
+    "results-whatsapp",
+    "results-copy",
+    "personal-download",
+  ])
+    await request("activity", { event, visit: visitor }, 204);
+  assert.equal(
+    (await pool.query("SELECT * FROM returning_browsers")).rowCount,
+    1,
+  );
+  const {
+    rows: [counts],
+  } = await pool.query("SELECT * FROM return_metrics");
+  assert.equal(Number(counts.personal_views), 4);
+  for (const k of [
+    "group_views",
+    "calendar_clicks",
+    "whatsapp_saves",
+    "copy_clicks",
+    "personal_downloads",
+  ])
+    assert.equal(Number(counts[k]), 1);
+  const event = calendar(
+    setup.id,
+    "https://whogotvoted.vercel.app/#/g/" + setup.id,
+    time,
+  );
+  assert(
+    event.content.split("\r\n").every((line) => Buffer.byteLength(line) <= 75),
+  );
+  assert(event.content.includes("DTEND:20261231T124500Z"));
+  assert(!event.content.includes(setup.host));
   const stats = await request("presence", { visitor });
   assert.deepEqual([stats.groups, stats.participants, stats.votes], [1, 2, 4]);
   time = cutoff - 5000;
@@ -221,12 +311,14 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
   assert.equal(summarize(await request(late)).participants, 0);
   time += 30 * 86400000;
   await request(late, null, 404);
+  assert.deepEqual((await request("history", history)).groups, []);
   await pool.query("UPDATE groups SET created=now()-interval '31 days'");
   await request("cleanup", null, 403);
   await request("cleanup", null, 200, {
     Authorization: "Bearer " + process.env.CRON_SECRET,
   });
   assert.equal((await pool.query("SELECT * FROM members")).rowCount, 0);
+  assert.equal((await pool.query("SELECT * FROM recap_visits")).rowCount, 0);
   assert.equal((await pool.query("SELECT * FROM predictions")).rowCount, 0);
   assert.deepEqual((await request("leaderboard")).rankings, live.rankings);
 });

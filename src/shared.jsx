@@ -1,8 +1,18 @@
 import React, { useState, useEffect } from "react";
 import { Check, Copy, MessageCircle, Clock3 } from "lucide-react";
 import { cutoff } from "./questions";
+import { track } from "./activity";
 
+const temporary = new Map();
+export function storageKeys() {
+  let keys = [];
+  try {
+    keys = Object.keys(localStorage);
+  } catch {}
+  return [...keys, ...temporary.keys()];
+}
 export function read(key, fallback = null) {
+  if (temporary.has(key)) return temporary.get(key) ?? fallback;
   try {
     return JSON.parse(localStorage.getItem(key)) ?? fallback;
   } catch {
@@ -13,8 +23,10 @@ export function save(key, value) {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(value));
+    temporary.delete(key);
     return true;
   } catch {
+    temporary.set(key, value);
     return false;
   }
 }
@@ -59,6 +71,7 @@ export function Countdown({
   offset = 0,
   compact = false,
   competition = false,
+  waiting = false,
 }) {
   const [time, setTime] = useState(Date.now());
   useEffect(() => {
@@ -72,7 +85,11 @@ export function Countdown({
   if (!left)
     return (
       <span className="timer">
-        {competition ? "Finalizing results…" : "Host reveals are open"}
+        {competition
+          ? "Finalizing results…"
+          : waiting
+            ? "Checking results…"
+            : "Host reveals are open"}
       </span>
     );
   return (
@@ -94,10 +111,11 @@ export function Countdown({
     </div>
   );
 }
-export function Invite({ group }) {
+export const invitation = (id) => location.origin + "/#/g/" + id;
+export function Invite({ group, copyOnly = false, results = false }) {
   const [copied, setCopied] = useState(false),
     [failed, setFailed] = useState(false);
-  const url = location.origin + "/#/g/" + group.id;
+  const url = invitation(group.id);
   const text =
     "We’re making our 2026 Friend Group Wrapped! 🏆\nVote anonymously and find out who wins.\n" +
     (group.scheduled
@@ -106,8 +124,10 @@ export function Invite({ group }) {
     "\n" +
     url;
   async function copy() {
+    if (results) track("results-copy");
     try {
       await navigator.clipboard.writeText(url);
+      setFailed(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 2200);
     } catch {
@@ -116,17 +136,24 @@ export function Invite({ group }) {
   }
   return (
     <div className="stack">
-      <a
-        className="btn whatsapp"
-        target="_blank"
-        rel="noreferrer"
-        href={"https://wa.me/?text=" + encodeURIComponent(text)}
-      >
-        <MessageCircle /> Share on WhatsApp
-      </a>
-      <button className="btn ghost" onClick={copy}>
+      {!copyOnly && (
+        <a
+          onClick={() => track("whatsapp")}
+          className="btn whatsapp"
+          target="_blank"
+          rel="noreferrer"
+          href={"https://wa.me/?text=" + encodeURIComponent(text)}
+        >
+          <MessageCircle /> Share on WhatsApp
+        </a>
+      )}
+      <button className="btn ghost" aria-live="polite" onClick={copy}>
         {copied ? <Check /> : <Copy />}
-        {copied ? "Link copied" : "Copy invitation link"}
+        {copied
+          ? "Link copied"
+          : results
+            ? "Copy Results Link"
+            : "Copy invitation link"}
       </button>
       {failed && (
         <input

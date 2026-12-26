@@ -10,9 +10,13 @@
 - [x] Anonymous predictions and live counts
 - [x] Visual review, functional testing, and deployment preparation
 
+- [x] Browser history recovery, results reminders, personal recaps and private return metrics
+- [x] Verify scheduled and manual returns on disposable PostgreSQL data and mobile browsers
+
 ## Launch handoff
 
 - Replace the temporary content in src/questions.js when the final questions arrive.
+- Apply the additive schema before releasing the new app. Restart the separate local ADMIN dashboard to load return analytics.
 - Production publishing and physical phone verification follow the steps in README.md.
 
 ## Illustration sources

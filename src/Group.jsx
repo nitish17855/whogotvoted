@@ -2,6 +2,7 @@ import React, { useState, useEffect, lazy, useRef } from "react";
 import { motion } from "motion/react";
 import { cutoff } from "./questions";
 import { PersonalCollege } from "./Leaderboard";
+import ShareStory, { AnotherWrapped, ProgressCard } from "./ShareStory";
 import {
   Check,
   ChevronLeft,
@@ -21,7 +22,9 @@ import {
   useAction,
   Warning,
 } from "./shared";
-const Stories = lazy(() => import("./Stories"));
+import Reminder from "./Reminder";
+import { remember } from "./History";
+const Results = lazy(() => import("./Results"));
 function memberKey(id) {
   return "member:" + id;
 }
@@ -67,16 +70,37 @@ export default function Group({ id, view }) {
     }
   }
   useEffect(() => {
+    function visible() {
+      if (!document.hidden) refresh();
+    }
     refresh();
+    document.addEventListener("visibilitychange", visible);
+    window.addEventListener("pageshow", visible);
+    return () => {
+      latest.current++;
+      document.removeEventListener("visibilitychange", visible);
+      window.removeEventListener("pageshow", visible);
+    };
+  }, [id]);
+  useEffect(() => {
+    // Revealed snapshots cannot change. Recheck on resume or expiry instead.
+    if (group?.closed) {
+      let timer;
+      function checkExpiry() {
+        const ms = group.expires - (Date.now() + group.offset);
+        timer = setTimeout(
+          ms > 2147483646 ? checkExpiry : refresh,
+          Math.min(2147483646, Math.max(100, ms)),
+        );
+      }
+      checkExpiry();
+      return () => clearTimeout(timer);
+    }
     const t = setInterval(() => {
       if (!document.hidden) refresh();
     }, 8000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [id]);
+    return () => clearInterval(t);
+  }, [group]);
   useEffect(() => {
     if (!group?.scheduled || group.closed) return;
     const delay = cutoff - group.now;
@@ -84,6 +108,16 @@ export default function Group({ id, view }) {
     const timer = setTimeout(refresh, Math.max(100, delay));
     return () => clearTimeout(timer);
   }, [group]);
+  const slot =
+    Number.isInteger(member?.slot) && group?.members[member.slot]
+      ? member.slot
+      : undefined;
+  const completed = !!group?.members[slot]?.completed;
+  useEffect(() => {
+    if (group && !group.closed && (host || slot !== undefined)) {
+      remember(id, group.name, slot, group.members[slot]?.name);
+    }
+  }, [group?.id, slot]);
   function storeMember(data) {
     save(memberKey(id), data);
     setMember(data);
@@ -123,15 +157,14 @@ export default function Group({ id, view }) {
         )}
       </div>
     );
-  if (group.closed) return <Stories group={group} />;
-  const slot = member?.slot;
+  if (group.closed) return <Results group={group} host={!!host} />;
   const done = group.members.filter((m) => m.completed).length;
-  const waiting = view === "wait" || group.members[slot]?.completed;
-  const showInvite = view === "invite" && host;
+  const waiting = view === "wait" || completed;
+  const showInvite = view === "invite" && host && !completed;
   const manual = host && !group.scheduled;
   const status = group.scheduled ? (
     <div>
-      <Countdown offset={group.offset} />
+      <Countdown offset={group.offset} waiting />
       <small>December 31, 2026 at 6 PM IST</small>
     </div>
   ) : (
@@ -153,7 +186,7 @@ export default function Group({ id, view }) {
             Your private link is ready. Send it to your friends so everyone can
             vote.
           </p>
-          <Invite group={group} />
+          <Invite group={group} copyOnly={done === group.members.length} />
           <button className="btn primary" onClick={() => navigate("join")}>
             Start voting <ArrowRight />
           </button>
@@ -164,22 +197,25 @@ export default function Group({ id, view }) {
         </>
       ) : waiting ? (
         <>
-          <Art id={5} size={108} />
+          {completed ? (
+            <div className="room-name">
+              <Art id={5} size={54} />
+              <span>{group.name}</span>
+            </div>
+          ) : (
+            <Art id={5} size={72} />
+          )}
           {lockedNow && <Party />}
           <h2>
-            {member?.already
+            {completed && member?.already
               ? "This name has already voted."
-              : member?.locked
+              : completed && member?.locked
                 ? "Your votes are locked in."
                 : group.name}
           </h2>
           {status}
-          <div className="progress">
-            <div style={{ width: (done / group.members.length) * 100 + "%" }} />
-          </div>
-          <strong>
-            {done} of {group.members.length} friends have voted
-          </strong>
+          <ProgressCard group={group} done={done} />
+          {completed && <Reminder group={group} />}
           <div className="chips justify-center">
             {group.members.map((m, i) => (
               <span className={"status " + (m.completed ? "done" : "")} key={i}>
@@ -189,16 +225,6 @@ export default function Group({ id, view }) {
               </span>
             ))}
           </div>
-          {member?.locked && group.college && group.scheduled && (
-            <PersonalCollege id={group.college} />
-          )}
-          {member?.locked && !member.predicted && (
-            <Prediction
-              group={group}
-              member={member}
-              finish={() => storeMember({ ...member, predicted: true })}
-            />
-          )}
           {manual &&
             (confirm ? (
               <>
@@ -226,7 +252,27 @@ export default function Group({ id, view }) {
                 Reveal results
               </button>
             ))}
-          {!member?.locked && (
+          {completed && member?.locked && (
+            <>
+              <ShareStory
+                group={group}
+                done={done}
+                answered={member.answered}
+              />
+              <AnotherWrapped />
+              {group.college && group.scheduled && (
+                <PersonalCollege id={group.college} />
+              )}
+              {!member.predicted && (
+                <Prediction
+                  group={group}
+                  member={member}
+                  finish={() => storeMember({ ...member, predicted: true })}
+                />
+              )}
+            </>
+          )}
+          {(!completed || !member?.locked) && (
             <button
               className="link"
               onClick={() => {
@@ -237,12 +283,17 @@ export default function Group({ id, view }) {
               Choose your name
             </button>
           )}
-          <Invite group={group} />
-          <a className="link" href="#/create">
-            Create your own Wrapped <ArrowRight />
-          </a>
+          {!completed && <Invite group={group} copyOnly />}
+          {(!completed || !member?.locked) && (
+            <>
+              <ShareStory group={group} done={done} />
+              <a className="link" href="#/create">
+                Create your own Wrapped <ArrowRight />
+              </a>
+            </>
+          )}
         </>
-      ) : member && view === "vote" ? (
+      ) : slot !== undefined && view === "vote" && member.key ? (
         <Voting
           key={slot}
           group={group}
@@ -251,9 +302,16 @@ export default function Group({ id, view }) {
             storeMember(null);
             navigate("join");
           }}
-          finish={async (own) => {
+          finish={async (own, answered) => {
+            // The vote response confirms this slot before the next roster poll.
+            setGroup((current) => ({
+              ...current,
+              members: current.members.map((m, i) =>
+                i === slot ? { ...m, completed: true } : m,
+              ),
+            }));
             setLockedNow(own);
-            storeMember({ ...member, locked: own, already: !own });
+            storeMember({ ...member, locked: own, already: !own, answered });
             navigate("wait");
             await refresh();
           }}
@@ -326,7 +384,12 @@ function Voting({ group, member, cancel, finish }) {
         answers,
       });
       save(storage, null);
-      await finish(!!result.own);
+      await finish(
+        !!result.own,
+        result.duplicate
+          ? undefined
+          : answers.filter((choice) => choice !== null).length,
+      );
     });
   }
   return (
