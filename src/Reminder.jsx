@@ -1,22 +1,29 @@
 import React, { useState } from "react";
 import { CalendarPlus, ChevronDown, MessageCircle } from "lucide-react";
-import { Invite, invitation, Art } from "./shared";
+import { Invite, invitation, Art, localReveal } from "./shared";
 import { calendar } from "./calendar";
 import { track } from "./activity";
 
 export default function Reminder({ group }) {
   const [open, setOpen] = useState(false);
   const url = invitation(group.id);
-  const when = group.scheduled
-    ? "on December 31 at 6 PM IST"
-    : "once our host reveals the awards";
+  const when =
+    group.revealMode === "all_voted"
+      ? "when everyone has voted"
+      : group.revealAt
+        ? "on " + localReveal(group.revealAt)
+        : group.scheduled
+          ? "on December 31 at 6 PM IST"
+          : "once our host reveals the awards";
   const text =
     "Don’t forget to check your Friend Group Wrapped " +
     when +
     ". 🎁\n\nLet’s see how many friendships survive.\n\n" +
     url;
   const event =
-    group.scheduled && open ? calendar(group.id, url, group.now) : null;
+    group.scheduled && open
+      ? calendar(group.id, url, group.now, group.revealAt)
+      : null;
   return (
     <section className="reminder stack">
       <Art id={4} size={70} />
@@ -58,7 +65,10 @@ export default function Reminder({ group }) {
             Apple Calendar · Download .ics
           </a>
           <small>
-            Dec 31 · 6–6:15 PM IST · Save in your calendar to finish.
+            {group.revealAt
+              ? localReveal(group.revealAt)
+              : "Dec 31 · 6–6:15 PM IST"}{" "}
+            · Save in your calendar to finish.
           </small>
         </div>
       )}

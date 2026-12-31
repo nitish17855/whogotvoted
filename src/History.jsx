@@ -69,7 +69,10 @@ export function useHistory() {
           for (const g of groups) {
             data.set(g.id, { ...g, offset });
             if (g.scheduled && !g.closed)
-              delay = Math.min(delay, Math.max(250, cutoff - now));
+              delay = Math.min(
+                delay,
+                Math.max(250, (g.revealAt ?? cutoff) - now),
+              );
           }
         }
         const verified = entries.map((e) => {
@@ -87,6 +90,7 @@ export function useHistory() {
               b.last - a.last,
           ),
         );
+        if (verified.every((g) => g.closed || g.missing)) return;
       } catch {
         if (seq !== request) return;
         setRows(entries.map((e) => ({ ...e, offline: true })));
@@ -175,9 +179,17 @@ export function YourWrapped({ rows, remove }) {
                         {g.done}/{g.total} friends voted
                       </p>
                       {g.scheduled ? (
-                        <Countdown offset={g.offset} waiting />
+                        <Countdown
+                          deadline={g.revealAt}
+                          offset={g.offset}
+                          waiting
+                        />
                       ) : (
-                        <p>Host controls the reveal</p>
+                        <p>
+                          {g.revealMode === "all_voted"
+                            ? "Waiting for " + (g.total - g.done) + " more"
+                            : "Host controls the reveal"}
+                        </p>
                       )}
                     </>
                   )}

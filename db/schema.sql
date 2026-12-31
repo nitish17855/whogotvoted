@@ -5,7 +5,9 @@ CREATE TABLE IF NOT EXISTS groups (
  host_hash text NOT NULL,
  questions jsonb NOT NULL CHECK (jsonb_array_length(questions) BETWEEN 3 AND 25),
  revealed boolean NOT NULL DEFAULT false,
- tallies jsonb NOT NULL
+ tallies jsonb NOT NULL,
+ reveal_mode text CHECK (reveal_mode IN ('scheduled','all_voted')),
+ reveal_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS group_age ON groups(created);
 CREATE TABLE IF NOT EXISTS members (

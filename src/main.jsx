@@ -18,7 +18,6 @@ import "./forms.css";
 import "./return.css";
 import { useHistory, YourWrapped } from "./History";
 import { api, read, save, Art, Countdown } from "./shared";
-import { cutoff } from "./questions";
 import { observeVisit } from "./activity";
 observeVisit();
 const Create = lazy(() => import("./Create"));
@@ -110,7 +109,6 @@ function Header({ home }) {
 function Home({ stats }) {
   const history = useHistory();
   const live = history.rows.filter((g) => g.closed).length;
-  const late = Date.now() + (stats?.offset || 0) >= cutoff;
   return (
     <>
       <section className="hero">
@@ -223,9 +221,7 @@ function Home({ stats }) {
             ],
             [
               "Discover the verdict",
-              late
-                ? "Reveal your awards when your group is ready."
-                : "Open your awards on December 31 at 6 PM IST.",
+              "See your awards when everyone votes or at the time your host picked.",
             ],
           ].map(([title, description], i) => (
             <div key={title}>
@@ -243,7 +239,7 @@ function Home({ stats }) {
         <Leaderboard />
       </Suspense>
       <footer className="home-footer">
-        Group data is deleted after 30 days. <a href="#/privacy">Privacy</a>
+        Keep your original group link. <a href="#/privacy">Privacy</a>
       </footer>
     </>
   );
@@ -263,12 +259,14 @@ function Privacy() {
         Predictions appear without the author’s name.
       </p>
       <p>
-        Group records expire 30 days after creation and are removed in daily
-        cleanup. Downloads stay with the recipient. Your browser stores drafts,
-        group and participant names, links, last access times, a random visitor
-        ID and any host keys. Removing a homepage entry hides it on this browser
-        and keeps host access. Clearing site data removes these records and ends
-        host access.
+        Original 2026 groups and results stay available through their private
+        links indefinitely. New groups expire 30 days after creation or, for a
+        scheduled reveal, 30 days after that reveal time. Daily cleanup removes
+        expired groups. Downloads stay with the recipient. Your browser stores
+        drafts, group and participant names, links, last access times, a random
+        visitor ID and any host keys. Removing a homepage entry hides it on this
+        browser and keeps host access. Clearing site data removes these records
+        and ends host access.
       </p>
       <p>
         We estimate online browsers from the last 90 seconds of activity and
@@ -336,7 +334,7 @@ function App() {
             {leaderboard ? (
               <Leaderboard full />
             ) : page === "create" ? (
-              <Create referral={id} />
+              <Create referral={id} offset={stats?.offset} />
             ) : page === "privacy" ? (
               <Privacy />
             ) : page === "sample" ? (

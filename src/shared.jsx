@@ -68,6 +68,7 @@ export function useAction() {
   return { busy, error, run, setError };
 }
 export function Countdown({
+  deadline = cutoff,
   offset = 0,
   compact = false,
   competition = false,
@@ -80,7 +81,7 @@ export function Countdown({
   }, []);
   const left = Math.max(
     0,
-    Math.ceil((cutoff - Math.max(Date.now(), time) - offset) / 1000),
+    Math.ceil((deadline - Math.max(Date.now(), time) - offset) / 1000),
   );
   if (!left)
     return (
@@ -89,7 +90,7 @@ export function Countdown({
           ? "Finalizing results…"
           : waiting
             ? "Checking results…"
-            : "Host reveals are open"}
+            : "Vote now. Reveal together."}
       </span>
     );
   return (
@@ -112,15 +113,29 @@ export function Countdown({
   );
 }
 export const invitation = (id) => location.origin + "/#/g/" + id;
+export function localReveal(value) {
+  return new Date(value).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+}
 export function Invite({ group, copyOnly = false, results = false }) {
   const [copied, setCopied] = useState(false),
     [failed, setFailed] = useState(false);
   const url = invitation(group.id);
   const text =
     "We’re making our 2026 Friend Group Wrapped! 🏆\nVote anonymously and find out who wins.\n" +
-    (group.scheduled
-      ? "Results on December 31 at 6 PM IST."
-      : "Our host will reveal the results.") +
+    (group.revealMode === "all_voted"
+      ? "Results unlock when everyone has voted."
+      : group.revealAt
+        ? "Results unlock on " + localReveal(group.revealAt) + "."
+        : group.scheduled
+          ? "Results on December 31 at 6 PM IST."
+          : "Our host will reveal the results.") +
     "\n" +
     url;
   async function copy() {

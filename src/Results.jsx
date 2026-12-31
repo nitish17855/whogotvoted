@@ -61,11 +61,13 @@ function Personal({ person, group, open, choose }) {
           : "you survived the group chat."}
       </h2>
       <p>
-        {person.wins
-          ? "You made memories. They kept receipts."
-          : person.votes
-            ? "You got votes, but no trophies. Suspiciously well played."
-            : "No votes. Either you’re very normal or they’re protecting you."}
+        {group.revealMode === "all_voted"
+          ? "Everyone has voted! Your results are ready."
+          : person.wins
+            ? "You made memories. They kept receipts."
+            : person.votes
+              ? "You got votes, but no trophies. Suspiciously well played."
+              : "No votes. Either you’re very normal or they’re protecting you."}
       </p>
       <div className="verdict-stats">
         {[
@@ -112,7 +114,9 @@ function Personal({ person, group, open, choose }) {
         className={"btn " + (person.wins ? "ghost" : "primary")}
         onClick={() => open("all")}
       >
-        See Everyone’s Awards
+        {group.revealMode === "all_voted"
+          ? "View Results"
+          : "See Everyone’s Awards"}
       </button>
       <div className="my-export">
         <div className="script">“{caption}”</div>
@@ -162,7 +166,10 @@ export default function Results({ group, host }) {
     () => personalRecap(group, summary, slot),
     [group, summary, slot],
   );
-  const [view, setView] = useState(() => (person ? "personal" : "choose"));
+  const empty = group.revealMode === "scheduled" && !summary.participants;
+  const [view, setView] = useState(() =>
+    empty ? "all" : person ? "personal" : "choose",
+  );
   const show = (next) => {
     setView(next);
     window.scrollTo(0, 0);
@@ -193,7 +200,7 @@ export default function Results({ group, host }) {
       <Stories
         group={group}
         personal={view === "mine" ? person : null}
-        back={() => show(person ? "personal" : "choose")}
+        back={empty ? undefined : () => show(person ? "personal" : "choose")}
       />
     );
   if (view === "personal")
@@ -212,11 +219,16 @@ export default function Results({ group, host }) {
       <div className="script">{group.name}</div>
       <h2>Who are you?</h2>
       <p>
-        The wait is over. Pick your name for a personal recap, or go straight to
-        the group awards.
+        {group.revealMode === "all_voted"
+          ? "Everyone has voted! Your results are ready."
+          : "The wait is over."}{" "}
+        Pick your name for a personal recap, or go straight to the group awards.
       </p>
       <button className="btn primary" onClick={() => show("all")}>
-        See Everyone’s Awards <ArrowRight />
+        {group.revealMode === "all_voted"
+          ? "View Results"
+          : "See Everyone’s Awards"}{" "}
+        <ArrowRight />
       </button>
       <div className="people">
         {group.members.map((m, i) => (

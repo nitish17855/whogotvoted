@@ -106,6 +106,11 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
   await request("groups", { ...setup, names: ["A", "b", " B "] }, 400);
   await request("groups", setup);
   await request("groups", setup);
+  // Reproduce a legacy record on the disposable schema, including a creation retry.
+  await pool.query("UPDATE groups SET reveal_mode=NULL WHERE id=$1", [
+    setup.id,
+  ]);
+  await request("groups", setup);
   await request("activity", { event: "referral", visit: setup.visit }, 204);
   await request("activity", { event: "whatsapp" }, 204);
   await request("activity", { event: "forged" }, 400);
@@ -255,6 +260,7 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
   async function groupFor(college) {
     const id = randomUUID();
     await request("groups", { ...setup, id, college });
+    await pool.query("UPDATE groups SET reveal_mode=NULL WHERE id=$1", [id]);
     return "groups/" + id;
   }
   async function cast(path, slot) {
@@ -304,21 +310,173 @@ test("private group lifecycle on isolated PostgreSQL tables", async (t) => {
   assert.deepEqual((await request("leaderboard")).rankings, live.rankings);
   const manual = { ...setup, id: randomUUID(), host: randomUUID() };
   await request("groups", manual);
+  await pool.query("UPDATE groups SET reveal_mode=NULL WHERE id=$1", [
+    manual.id,
+  ]);
   const late = "groups/" + manual.id;
   assert.equal((await request(late)).scheduled, false);
   await request(late + "/reveal", { host: randomUUID() }, 403);
   await request(late + "/reveal", { host: manual.host });
   assert.equal(summarize(await request(late)).participants, 0);
-  time += 30 * 86400000;
-  await request(late, null, 404);
-  assert.deepEqual((await request("history", history)).groups, []);
-  await pool.query("UPDATE groups SET created=now()-interval '31 days'");
+  const snapshot = async () =>
+    (await pool.query("SELECT * FROM groups WHERE id=$1", [setup.id])).rows;
+  const roster = async () =>
+    (
+      await pool.query(
+        "SELECT * FROM members WHERE group_id=$1 ORDER BY slot",
+        [setup.id],
+      )
+    ).rows;
+  const before = await snapshot(),
+    people = await roster();
+  const migration = await readFile(
+    new URL("../db/reveal-settings.sql", import.meta.url),
+    "utf8",
+  );
+  await pool.query(migration);
+  await pool.query(migration);
+  time += 180 * 86400000;
+  assert.equal((await request(late)).closed, true);
+  assert.equal((await request("history", history)).groups[0].closed, true);
+  // Age one legacy fixture in real database time to exercise the daily cleanup.
+  await pool.query(
+    "UPDATE groups SET created=now()-interval '370 days' WHERE id=$1",
+    [nit.split("/")[1]],
+  );
   await request("cleanup", null, 403);
   await request("cleanup", null, 200, {
     Authorization: "Bearer " + process.env.CRON_SECRET,
   });
-  assert.equal((await pool.query("SELECT * FROM members")).rowCount, 0);
-  assert.equal((await pool.query("SELECT * FROM recap_visits")).rowCount, 0);
-  assert.equal((await pool.query("SELECT * FROM predictions")).rowCount, 0);
+  assert.equal((await request(nit)).closed, true);
+  const reopened = await request(path);
+  assert.deepEqual(reopened.tallies, closed.tallies);
+  assert.deepEqual(reopened.questions, closed.questions);
+  assert.deepEqual(reopened.predictions, closed.predictions);
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await roster(), people);
+  await request(path + "/recap", { visitor, slot: 0 }, 204);
+  assert.equal(
+    (await pool.query("SELECT * FROM recap_visits WHERE kind='completed'"))
+      .rowCount,
+    2,
+  );
   assert.deepEqual((await request("leaderboard")).rankings, live.rankings);
+
+  const fresh = { ...setup, id: randomUUID(), college: "DTU" };
+  const all = "groups/" + fresh.id;
+  await request("groups", fresh);
+  assert.equal((await request(all)).revealMode, "all_voted");
+  async function locked(route) {
+    const group = await request(route);
+    assert.equal(group.closed, false);
+    assert.equal(group.tallies, undefined);
+    assert.equal(group.predictions, undefined);
+    assert.deepEqual(Object.keys(group.questions[0]), ["prompt"]);
+    await request(route + "/reveal", { host: fresh.host }, 403);
+    await request(route + "/recap", { visitor }, 409);
+  }
+  await locked(all);
+  for (const slot of [0, 1, 2]) await request(all + "/join", { slot });
+  const submit = (route, slot, answers, status = 200) =>
+    request(route + "/vote", { slot, key: randomUUID(), answers }, status);
+  await submit(all, 0, [1, 1, 1]);
+  await submit(all, 0, [1, 1, 1]);
+  await submit(all, 1, [0], 400);
+  await locked(all);
+  const progress = async (id) =>
+    (await request("history", { entries: [{ id }] })).groups[0];
+  assert.equal((await progress(fresh.id)).done, 1);
+  await Promise.all([
+    submit(all, 1, [null, null, null]),
+    submit(all, 2, [0, null, null]),
+  ]);
+  const ready = await request(all);
+  assert.equal(ready.closed, true);
+  assert.deepEqual(ready.tallies, [
+    [1, 1, 0],
+    [0, 1, 0],
+    [0, 1, 0],
+  ]);
+  assert.equal((await progress(fresh.id)).done, 3);
+  await submit(all, 2, [0, null, null], 409);
+  await request(all + "/recap", { visitor }, 204);
+  assert.equal(
+    (await pool.query("SELECT revealed FROM groups WHERE id=$1", [fresh.id]))
+      .rows[0].revealed,
+    true,
+  );
+  const due = time + 45 * 86400000;
+  const reminder = calendar(
+    fresh.id,
+    "https://example.test/#/g/" + fresh.id,
+    time,
+    due,
+  );
+  assert.equal(
+    new URL(reminder.google).searchParams.get("dates").split("/")[0],
+    new Date(due).toISOString().replace(/[-:]/g, "").replace(".000Z", "Z"),
+  );
+  assert(
+    reminder.content.includes(
+      "DTSTART:" +
+        new URL(reminder.google).searchParams.get("dates").split("/")[0],
+    ),
+  );
+  const schedule = {
+    ...fresh,
+    id: randomUUID(),
+    revealMode: "scheduled",
+    revealAt: new Date(due).toISOString(),
+  };
+  for (const revealAt of [
+    undefined,
+    123,
+    "invalid",
+    "2028-02-31T12:00:00Z",
+    new Date(time - 1).toISOString(),
+    new Date(time).toISOString(),
+  ]) {
+    await request("groups", { ...schedule, revealAt }, 400);
+  }
+  for (const revealMode of [null, "host", "all_voted"])
+    await request("groups", { ...schedule, revealMode }, 400);
+  const timed = "groups/" + schedule.id;
+  await request("groups", schedule);
+  const empty = { ...schedule, id: randomUUID() };
+  await request("groups", empty);
+  await cast(timed, 0);
+  assert.equal((await request(timed)).revealAt, due);
+  assert.equal((await progress(schedule.id)).closed, false);
+  time = due - 1;
+  await locked(timed);
+  time = due;
+  assert.equal((await progress(schedule.id)).closed, true);
+  await submit(timed, 1, [0, 0, 0], 409);
+  assert.equal(summarize(await request(timed)).participants, 1);
+  assert.equal(summarize(await request("groups/" + empty.id)).participants, 0);
+  await request("groups", schedule);
+  time = due - 100;
+  assert.equal((await request(timed)).closed, true);
+  assert.deepEqual((await request("leaderboard")).rankings, live.rankings);
+  await request(all, null, 404);
+  // Retain the existing cleanup contract for new groups, including cascading rows.
+  await pool.query(
+    "UPDATE groups SET created=now()-interval '31 days' WHERE id=$1",
+    [fresh.id],
+  );
+  await request("cleanup", null, 200, {
+    Authorization: "Bearer " + process.env.CRON_SECRET,
+  });
+  for (const table of ["members", "recap_visits"]) {
+    assert.equal(
+      (
+        await pool.query("SELECT 1 FROM " + table + " WHERE group_id=$1", [
+          fresh.id,
+        ])
+      ).rowCount,
+      0,
+    );
+  }
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await roster(), people);
 });

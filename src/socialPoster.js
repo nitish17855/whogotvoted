@@ -25,7 +25,7 @@ export async function socialPoster({
   title,
   caption,
   answered,
-  scheduled,
+  revealText,
   done,
   total,
   template,
@@ -323,11 +323,7 @@ export async function socialPoster({
   c.drawImage(qr, 996 - size, 1655 - Math.floor(size / 2));
   line("WhoGotVoted", 96, 1580, 63, gold, "Fredoka", 590, "left");
   line(
-    person
-      ? "Get your group’s Wrapped"
-      : scheduled
-        ? "Dec 31 • 6 PM IST"
-        : "Results when the host reveals",
+    person ? "Get your group’s Wrapped" : revealText,
     96,
     1659,
     39,

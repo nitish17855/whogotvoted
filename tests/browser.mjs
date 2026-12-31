@@ -29,8 +29,9 @@ const browser = process.argv.includes("--webkit")
   : await chromium.launch();
 const base = "http://127.0.0.1:" + server.address().port + "/";
 const errors = [];
-async function page(width = 390, height = 844) {
+async function page(width = 390, height = 844, timezoneId) {
   const p = await browser.newPage({
+    timezoneId,
     viewport: { width, height },
     isMobile: width < 600,
     hasTouch: true,
@@ -49,6 +50,15 @@ async function snap(p, key) {
 }
 const click = (p, n) => p.getByRole("button", { name: n, exact: true }).click();
 const p = await page();
+// Convert only disposable fixtures to the legacy shape, never via a client option.
+async function legacyFixture(tab) {
+  await tab.getByText("Start voting").waitFor();
+  await pool.query("UPDATE groups SET reveal_mode=NULL WHERE id=$1", [
+    tab.url().split("/g/")[1].split("/")[0],
+  ]);
+  await tab.reload();
+  await tab.getByText("Start voting").waitFor();
+}
 async function competitionFlow() {
   const voter = await page(390, 844);
   await voter.goto(base + "#/create");
@@ -60,6 +70,7 @@ async function competitionFlow() {
   await voter.locator("#names").press("Enter");
   for (let i = 15; i > 3; i--) await click(voter, "Delete question " + i);
   await click(voter, "Create My Wrapped");
+  await legacyFixture(voter);
   await click(voter, "Start voting");
   await voter.locator(".person").first().click();
   await voter.locator(".question").waitFor();
@@ -267,7 +278,7 @@ try {
     await p.reload();
     await p.getByText("Nina").waitFor();
     await click(p, "Create My Wrapped");
-    await p.getByText("Start voting").waitFor();
+    await legacyFixture(p);
     console.log(
       "Group setup took",
       Math.round((Date.now() - started) / 1000),
@@ -387,7 +398,7 @@ try {
     await narrow.locator("#names").fill("Mia,Mo,Amy");
     await narrow.locator("#names").press("Enter");
     await click(narrow, "Create My Wrapped");
-    await narrow.getByText("Start voting").waitFor();
+    await legacyFixture(narrow);
     const message = new URL(
       await narrow.locator('a[href*="wa.me"]').getAttribute("href"),
     ).searchParams.get("text");
@@ -410,6 +421,7 @@ try {
     assert(Number(metrics.referral_visits) >= 2);
   }
   await returnFlow();
+  await revealFlow();
   console.log("console errors", errors);
   assert.equal(errors.length, 0);
 } catch (e) {
@@ -447,6 +459,7 @@ async function returnFlow() {
       names: ["Asha", "Lee", "Sam"],
       prompts: ["One", "Two", "Three"],
     });
+    await pool.query("UPDATE groups SET reveal_mode=NULL WHERE id=$1", [gid]);
     await post("groups/" + gid + "/join", { slot: 0 });
   }
   const key = randomUUID();
@@ -568,10 +581,15 @@ async function returnFlow() {
   await blocked.locator(".person").nth(0).click();
   await blocked.getByText(/you survived the group chat/).waitFor();
   await blocked.close();
-  now = cutoff + 31 * 86400000;
+  now = cutoff + 180 * 86400000;
   await a.goto(base + "#/");
-  await a.getByText("Expired or deleted").first().waitFor();
-  assert.equal(await a.getByText("Expired or deleted").count(), 2);
+  await a.getByText("Open My Wrapped").first().waitFor();
+  assert.equal(await a.getByText("Open My Wrapped").count(), 2);
+  await a.goto(link);
+  await a.getByText(/you survived the group chat/).waitFor();
+  const card = a.waitForEvent("download");
+  await click(a, "Save My Card");
+  assert.equal((await card).suggestedFilename(), "my-wrapped.png");
   assert.equal(
     await a.evaluate(
       (id) => JSON.parse(localStorage.getItem("host:" + id)),
@@ -588,6 +606,96 @@ async function returnFlow() {
   );
   assert(Number(returns.group_views) > 0 && Number(returns.personal_views) > 0);
   console.log(
-    "Return flows, calendar, legacy storage, live unlock, recovery and expiry passed",
+    "Return flows, calendar, legacy storage, live unlock and long-term access passed",
+  );
+}
+
+async function revealFlow() {
+  now = cutoff + 3600000;
+  const host = await page(360, 800, "Asia/Kolkata");
+  const friend = await page(320, 720, "America/New_York");
+  async function draft() {
+    await host.goto(base + "#/create");
+    await host.locator("#names").fill("Mia,Lee,Tom");
+    await host.locator("#names").press("Enter");
+    assert(
+      await host.getByRole("radio", { name: /When everyone/ }).isChecked(),
+    );
+    assert.equal(await host.locator('input[type="date"]').count(), 0);
+    await host.locator(".reveal-options").scrollIntoViewIfNeeded();
+  }
+  async function create() {
+    await click(host, "Create My Wrapped");
+    await host.getByText("Start voting").waitFor();
+    return host.url().split("/g/")[1].split("/")[0];
+  }
+  await draft();
+  await snap(host, "new-modes");
+  const id = await create();
+  await click(host, "View waiting room");
+  await host.getByText("Waiting for 3 more friends").waitFor();
+  assert.equal(
+    await host.getByText("Reveal results", { exact: true }).count(),
+    0,
+  );
+  const vote = async (slot) => {
+    const url = base + "api/groups/" + id;
+    assert((await host.request.post(url + "/join", { data: { slot } })).ok());
+    assert(
+      (
+        await host.request.post(url + "/vote", {
+          data: { key: randomUUID(), slot, answers: Array(15).fill(null) },
+        })
+      ).ok(),
+    );
+  };
+  await vote(0);
+  await host.reload();
+  await host.getByText("1 of 3 friends have voted").waitFor();
+  await snap(host, "all-voted-progress");
+  await Promise.all([vote(1), vote(2)]);
+  await host.getByText(/Everyone has voted!/).waitFor();
+  await click(host, "View Results");
+  await host.getByText("365 days.").waitFor();
+  await draft();
+  await host.getByRole("radio", { name: /Pick a date/ }).check();
+  const date = host.locator('input[type="date"]'),
+    time = host.locator('input[type="time"]');
+  await date.fill("2020-01-01");
+  await time.fill("21:00");
+  await click(host, "Create My Wrapped");
+  await host.getByRole("alert").waitFor();
+  await date.fill("2027-01-10");
+  await host
+    .locator(".reveal-options .hint")
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await host.getByText(/Results unlock on.*(9|21):00/).waitFor();
+  await snap(host, "custom-time");
+  const timed = await create();
+  const link = base + "#/g/" + timed;
+  const due = Date.parse("2027-01-10T15:30:00Z");
+  const data = await (
+    await host.request.get(base + "api/groups/" + timed)
+  ).json();
+  assert.equal(data.revealAt, due);
+  assert(!data.closed && !data.tallies);
+  await friend.addInitScript(() => {
+    Date.now = () => Date.parse("2030-01-01T00:00:00Z");
+  });
+  await friend.goto(link);
+  await click(friend, "View waiting room");
+  await friend.getByText(/Results unlock on.*10:30/).waitFor();
+  await snap(friend, "scheduled-ny");
+  now = due - 2000;
+  await friend.reload();
+  await friend.getByText("0 of 3 friends have voted").waitFor();
+  now = due;
+  await friend.getByText("No ballots this time").waitFor({ timeout: 6500 });
+  assert.equal(await friend.getByText("Save My Card").count(), 0);
+  await snap(friend, "empty-scheduled");
+  await host.close();
+  await friend.close();
+  console.log(
+    "New reveal modes, time zones, clock skew, empty result and automatic unlock passed",
   );
 }

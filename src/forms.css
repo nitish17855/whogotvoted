@@ -61,6 +61,74 @@
 .create h2 {
   margin: 12px 0 6px;
 }
+.reveal-options {
+  margin-top: 24px;
+  scroll-margin-bottom: 180px;
+}
+.reveal-options legend {
+  font: 600 22px/1.12 Fredoka;
+}
+.reveal-choice {
+  display: grid;
+  grid-template-columns: 24px 1fr 18px;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 12px;
+  background: #07184280;
+  border: 1px solid #8ab8fa66;
+  border-radius: 16px;
+  cursor: pointer;
+  font-size: 17px;
+}
+.reveal-choice:has(:checked) {
+  border-color: var(--gold);
+  background: #22417b;
+}
+.reveal-choice svg {
+  color: var(--gold);
+}
+.reveal-choice small {
+  display: block;
+  float: none;
+  margin-top: 4px;
+  font: 700 14px/1.35 "Nunito Variable";
+}
+.reveal-choice input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  accent-color: var(--gold);
+}
+.reveal-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 8px;
+  color-scheme: dark;
+}
+.reveal-fields label {
+  font-size: 17px;
+  min-width: 0;
+  margin-top: 14px;
+}
+.reveal-fields input {
+  scroll-margin-bottom: 225px;
+  padding: 9px 6px;
+  min-height: 46px;
+  max-width: 100%;
+}
+.reveal-options .hint {
+  color: var(--gold);
+  margin-top: 5px;
+  min-height: 42px;
+}
+@media (max-width: 390px) {
+  .reveal-fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
 fieldset {
   min-width: 0;
   text-align: left;

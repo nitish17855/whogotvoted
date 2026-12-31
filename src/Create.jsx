@@ -7,8 +7,18 @@ import {
   Pencil,
   Trash2,
   Check,
+  Clock3,
+  Users,
 } from "lucide-react";
-import { read, save, api, Art, useAction, Warning } from "./shared";
+import {
+  read,
+  save,
+  api,
+  Art,
+  useAction,
+  Warning,
+  localReveal,
+} from "./shared";
 import { questions } from "./questions";
 import { attribution } from "./activity";
 import { remember } from "./History";
@@ -16,7 +26,22 @@ import CollegePicker from "./CollegePicker";
 import { resolveCollege } from "./colleges";
 const defaults = questions.map((q) => q.prompt);
 const initial = { name: "", names: [], prompts: defaults, input: "" };
-export default function Create({ referral }) {
+function localTime(date, time) {
+  if (!date || !time) return null;
+  const d = new Date(date + "T" + time);
+  const pad = (n) => String(n).padStart(2, "0");
+  // Local constructors can silently normalize an invalid date or a DST gap.
+  if (
+    !Number.isFinite(d.getTime()) ||
+    d.getFullYear() > 9999 ||
+    [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join("-") !==
+      date ||
+    pad(d.getHours()) + ":" + pad(d.getMinutes()) !== time
+  )
+    return null;
+  return d;
+}
+export default function Create({ referral, offset = 0 }) {
   const [draft, setDraft] = useState(() => {
     const saved = read("draft", initial);
     const college = resolveCollege(referral);
@@ -26,9 +51,12 @@ export default function Create({ referral }) {
     if (referral) history.replaceState(null, "", "/#/create");
   }, [referral]);
   const { name, names, prompts, input } = draft;
+  const { revealMode = "all_voted", date = "", time = "" } = draft;
+  const scheduled = revealMode === "scheduled";
+  const reveal = scheduled ? localTime(date, time) : null;
   const [editing, setEditing] = useState(-1),
     [note, setNote] = useState("");
-  const { busy, error, run } = useAction();
+  const { busy, error, run, setError } = useAction();
   const field = useRef();
   useEffect(() => {
     save("draft", draft);
@@ -88,6 +116,8 @@ export default function Create({ referral }) {
         throw Error("Add at least three friends to get started.");
       if (prompts.some((p) => !p.trim()))
         throw Error("Fill in or remove the empty questions.");
+      if (scheduled && (!reveal || reveal.getTime() <= Date.now() + offset))
+        throw Error("Pick a valid date and time in the future.");
       const previous = read("pending");
       const id = previous?.id || crypto.randomUUID(),
         host = previous?.host || crypto.randomUUID();
@@ -101,6 +131,8 @@ export default function Create({ referral }) {
         name: name.trim(),
         names: roster,
         college: draft.college,
+        revealMode,
+        revealAt: reveal?.toISOString(),
         prompts,
       });
       save("pending", null);
@@ -249,6 +281,85 @@ export default function Create({ referral }) {
         <button className="link" onClick={() => update({ prompts: defaults })}>
           <RotateCcw size={15} /> Restore defaults
         </button>
+        <fieldset className="reveal-options">
+          <legend>When should the results be revealed?</legend>
+          {[
+            [
+              "all_voted",
+              Users,
+              "When everyone has voted",
+              "Results unlock automatically as soon as your entire group finishes voting.",
+            ],
+            [
+              "scheduled",
+              Clock3,
+              "Pick a date & time",
+              "Everyone gets to see the results together at a time you choose.",
+            ],
+          ].map(([mode, Icon, title, description]) => (
+            <label className="reveal-choice" key={mode}>
+              <Icon size={22} />
+              <span>
+                {title}
+                <small>{description}</small>
+              </span>
+              <input
+                type="radio"
+                name="reveal"
+                value={mode}
+                checked={revealMode === mode}
+                onChange={(e) => {
+                  setError("");
+                  update({ revealMode: mode });
+                  if (mode === "scheduled") {
+                    const options = e.currentTarget.closest("fieldset");
+                    requestAnimationFrame(() =>
+                      options.scrollIntoView({ block: "end" }),
+                    );
+                  }
+                }}
+              />
+            </label>
+          ))}
+          {scheduled && (
+            <>
+              <div className="reveal-fields">
+                <label>
+                  Date
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(e) => {
+                      setError("");
+                      update({ date: e.target.value });
+                    }}
+                  />
+                </label>
+                <label>
+                  Time
+                  <input
+                    type="time"
+                    value={time}
+                    onChange={(e) => {
+                      setError("");
+                      update({ time: e.target.value });
+                    }}
+                  />
+                </label>
+              </div>
+              <small>
+                Time zone · {Intl.DateTimeFormat().resolvedOptions().timeZone}
+              </small>
+              <p aria-live="polite" className="hint">
+                {date &&
+                  time &&
+                  (!reveal || reveal.getTime() <= Date.now() + offset
+                    ? "Pick a valid future time."
+                    : "Results unlock on " + localReveal(reveal))}
+              </p>
+            </>
+          )}
+        </fieldset>
       </fieldset>
       <div className="stickyAction">
         <Warning text={error} />

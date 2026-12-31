@@ -17,6 +17,7 @@ import {
   read,
   Art,
   Countdown,
+  localReveal,
   Invite,
   Party,
   useAction,
@@ -50,6 +51,7 @@ export default function Group({ id, view }) {
   const host = read("host:" + id);
   const base = "groups/" + id;
   const latest = useRef(0);
+  const closed = useRef(false);
   async function refresh() {
     const request = ++latest.current;
     try {
@@ -71,7 +73,7 @@ export default function Group({ id, view }) {
   }
   useEffect(() => {
     function visible() {
-      if (!document.hidden) refresh();
+      if (!document.hidden && !closed.current) refresh();
     }
     refresh();
     document.addEventListener("visibilitychange", visible);
@@ -83,8 +85,10 @@ export default function Group({ id, view }) {
     };
   }, [id]);
   useEffect(() => {
-    // Revealed snapshots cannot change. Recheck on resume or expiry instead.
+    // Revealed groups stop polling. Legacy links have no expiry.
     if (group?.closed) {
+      closed.current = true;
+      if (!group.expires) return;
       let timer;
       function checkExpiry() {
         const ms = group.expires - (Date.now() + group.offset);
@@ -103,9 +107,14 @@ export default function Group({ id, view }) {
   }, [group]);
   useEffect(() => {
     if (!group?.scheduled || group.closed) return;
-    const delay = cutoff - group.now;
+    const delay = (group.revealAt ?? cutoff) - group.now;
     if (delay > 2147483646) return;
-    const timer = setTimeout(refresh, Math.max(100, delay));
+    const timer = setTimeout(
+      () => {
+        if (!document.hidden) refresh();
+      },
+      Math.max(100, delay),
+    );
     return () => clearTimeout(timer);
   }, [group]);
   const slot =
@@ -161,17 +170,23 @@ export default function Group({ id, view }) {
   const done = group.members.filter((m) => m.completed).length;
   const waiting = view === "wait" || completed;
   const showInvite = view === "invite" && host && !completed;
-  const manual = host && !group.scheduled;
+  const manual = host && !group.revealMode && !group.scheduled;
   const status = group.scheduled ? (
     <div>
-      <Countdown offset={group.offset} waiting />
-      <small>December 31, 2026 at 6 PM IST</small>
+      <Countdown deadline={group.revealAt} offset={group.offset} waiting />
+      <small>
+        {group.revealAt
+          ? "Results unlock on " + localReveal(group.revealAt)
+          : "December 31, 2026 at 6 PM IST"}
+      </small>
     </div>
   ) : (
     <p>
-      {host
-        ? "Reveal from this browser when everyone’s ready."
-        : "Waiting for your host to reveal the awards."}
+      {group.revealMode === "all_voted"
+        ? "Results unlock when everyone has voted."
+        : host
+          ? "Reveal from this browser when everyone’s ready."
+          : "Waiting for your host to reveal the awards."}
     </p>
   );
   return (
@@ -260,7 +275,7 @@ export default function Group({ id, view }) {
                 answered={member.answered}
               />
               <AnotherWrapped />
-              {group.college && group.scheduled && (
+              {group.college && group.scheduled && !group.revealMode && (
                 <PersonalCollege id={group.college} />
               )}
               {!member.predicted && (
@@ -341,13 +356,18 @@ export default function Group({ id, view }) {
         </>
       )}
       <small>
-        Group expires{" "}
-        {new Date(group.expires).toLocaleDateString("en-GB", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        })}{" "}
-        · <a href="#/privacy">Privacy</a>
+        {group.expires && (
+          <>
+            Group expires{" "}
+            {new Date(group.expires).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })}{" "}
+            ·{" "}
+          </>
+        )}
+        <a href="#/privacy">Privacy</a>
       </small>
     </section>
   );

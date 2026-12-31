@@ -7,7 +7,7 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { Warning, useAction, invitation } from "./shared";
+import { Warning, useAction, invitation, localReveal } from "./shared";
 import { sendFile } from "./poster";
 import { socialPoster } from "./socialPoster";
 import { track } from "./activity";
@@ -40,9 +40,14 @@ function reminder(group, done, index) {
     "Your friends have already started judging you. At least return the favour. 💀",
     "Attendance short hai bhai. Complete your contribution to the kalesh.",
   ];
-  const policy = group.scheduled
-    ? "Vote before December 31, 6 PM IST."
-    : "Vote before our host reveals the results.";
+  const policy =
+    group.revealMode === "all_voted"
+      ? "Results unlock when everyone has voted."
+      : group.revealAt
+        ? "Vote before " + localReveal(group.revealAt) + "."
+        : group.scheduled
+          ? "Vote before December 31, 6 PM IST."
+          : "Vote before our host reveals the results.";
   return (
     "https://wa.me/?text=" +
     encodeURIComponent(
@@ -64,11 +69,11 @@ export function ProgressCard({ group, done }) {
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     if (!group.scheduled) return;
-    const ms = cutoff - group.now;
+    const ms = (group.revealAt ?? cutoff) - group.now;
     if (ms > 2147483647) return;
     const timer = setTimeout(() => setExpired(true), Math.max(0, ms));
     return () => clearTimeout(timer);
-  }, [group.now, group.scheduled]);
+  }, [group.now, group.scheduled, group.revealAt]);
   return (
     <div className="vote-progress">
       <strong>
@@ -78,11 +83,17 @@ export function ProgressCard({ group, done }) {
         <div style={{ width: (100 * done) / group.members.length + "%" }} />
       </div>
       <p>
-        {left
-          ? left +
-            (left === 1 ? " friend is" : " friends are") +
-            " still pretending to be busy."
-          : "Everyone’s in. Let the suspense begin."}
+        {group.revealMode === "all_voted"
+          ? left
+            ? "Waiting for " +
+              left +
+              (left === 1 ? " more friend" : " more friends")
+            : "Everyone has voted! Your results are ready."
+          : left
+            ? left +
+              (left === 1 ? " friend is" : " friends are") +
+              " still pretending to be busy."
+            : "Everyone’s in. Let the suspense begin."}
       </p>
       {left > 0 && !group.closed && !expired && (
         <a
@@ -116,7 +127,14 @@ export default function ShareStory({ group, answered, done }) {
   const total = group.members.length;
   const count = progress ? done : null;
   const caption = progress ? "" : captions[index];
-  const scheduled = group.scheduled;
+  const revealText =
+    group.revealMode === "all_voted"
+      ? "Results when everyone votes"
+      : group.revealAt
+        ? localReveal(group.revealAt)
+        : group.scheduled
+          ? "Dec 31 • 6 PM IST"
+          : "Results when the host reveals";
   const key = JSON.stringify([
     template,
     progress,
@@ -125,7 +143,7 @@ export default function ShareStory({ group, answered, done }) {
     answered,
     count,
     total,
-    scheduled,
+    revealText,
     retry,
   ]);
   useEffect(() => {
@@ -140,7 +158,7 @@ export default function ShareStory({ group, answered, done }) {
       answered,
       done: count,
       total,
-      scheduled,
+      revealText,
     })
       .then((file) => {
         if (!active) return;
@@ -188,7 +206,7 @@ export default function ShareStory({ group, answered, done }) {
                 progress
                   ? done + "/" + total + " friends have voted"
                   : caption + " " + answered + " questions answered",
-                scheduled ? "Dec 31 at 6 PM IST" : "Host reveal",
+                revealText,
               ]
                 .filter(Boolean)
                 .join(" · ")}

@@ -22,13 +22,13 @@ function fold(line) {
   }
   return out;
 }
-export function calendar(id, url, now) {
+export function calendar(id, url, now, deadline = cutoff) {
   const title = "Your friends have spoken! 🎁";
   const description =
     "Your WhoGotVoted results are finally available.\nFind out what your friends actually think about you.\n\n" +
     url;
-  const start = utc(cutoff),
-    end = utc(cutoff + 15 * 60000);
+  const start = utc(deadline),
+    end = utc(deadline + 15 * 60000);
   const google =
     "https://calendar.google.com/calendar/render?" +
     new URLSearchParams({
@@ -36,7 +36,10 @@ export function calendar(id, url, now) {
       text: title,
       dates: start + "/" + end,
       details: description,
-      ctz: "Asia/Kolkata",
+      ctz:
+        deadline === cutoff
+          ? "Asia/Kolkata"
+          : Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
   const content = [
     "BEGIN:VCALENDAR",

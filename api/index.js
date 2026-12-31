@@ -41,9 +41,60 @@ async function transact(fn) {
   }
 }
 const day = 86400000;
+// This event belongs to the original links, independent of later competitions.
+const legacyReveal = Date.parse("2026-12-31T12:30:00Z");
+function expires(group) {
+  if (group.reveal_mode == null) return null;
+  return (group.reveal_at ?? group.created).getTime() + 30 * day;
+}
 function status(group, time) {
-  const scheduled = group.created.getTime() < cutoff;
-  return { scheduled, closed: scheduled ? time >= cutoff : group.revealed };
+  const { done, total } = group;
+  const mode = group.reveal_mode;
+  if (mode == null) {
+    const scheduled = group.created.getTime() < legacyReveal;
+    return {
+      scheduled,
+      closed: group.revealed || (scheduled && time >= legacyReveal),
+    };
+  }
+  const scheduled = mode === "scheduled";
+  const revealAt = group.reveal_at?.getTime() ?? null;
+  const ready = scheduled
+    ? Number.isFinite(revealAt) && time >= revealAt
+    : mode === "all_voted" && total > 0 && done === total;
+  return {
+    scheduled,
+    revealMode: mode,
+    revealAt,
+    closed: group.revealed || ready,
+  };
+}
+// A due schedule needs no worker. Persist it on first observation, even in history.
+async function latch(db, groups, time) {
+  const ids = groups
+    .filter((g) => g.reveal_mode && !g.revealed && status(g, time).closed)
+    .map((g) => g.id);
+  if (ids.length)
+    await db.query(
+      "UPDATE groups SET revealed=true WHERE id=ANY($1::uuid[]) AND reveal_mode IS NOT NULL AND NOT revealed",
+      [ids],
+    );
+}
+function parseReveal(mode, value) {
+  if (mode === "all_voted") {
+    check(value == null, "Choose a date only for scheduled results.");
+    return null;
+  }
+  check(mode === "scheduled", "Choose a reveal option.");
+  const date = new Date(typeof value === "string" ? value : NaN);
+  check(
+    Number.isFinite(date.getTime()) &&
+      /^\d{4}-/.test(value) &&
+      (date.toISOString() === value ||
+        date.toISOString().replace(".000Z", "Z") === value),
+    "Choose a valid date and time.",
+  );
+  return date;
 }
 const returnEvents = new Map([
   ["results-copy", "copy_clicks"],
@@ -194,7 +245,7 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
       403,
     );
     await pool.query(
-      "DELETE FROM groups WHERE created <= now()-interval '30 days'; DELETE FROM presence WHERE touched<=now()-interval '90 seconds'; DELETE FROM requests WHERE expires<=now()",
+      "DELETE FROM groups WHERE reveal_mode IS NOT NULL AND coalesce(reveal_at,created) <= now()-interval '720 hours'; DELETE FROM presence WHERE touched<=now()-interval '90 seconds'; DELETE FROM requests WHERE expires<=now()",
     );
     await pool.query(
       "DELETE FROM sharing_visits WHERE started<now()-interval '48 hours'; DELETE FROM returning_browsers WHERE seen<=now()-interval '30 days'",
@@ -215,6 +266,8 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
   });
   app.post("/api/groups", async (req, res) => {
     const { id, host, names, prompts } = req.body;
+    const { revealMode = "all_voted" } = req.body;
+    const revealAt = parseReveal(revealMode, req.body.revealAt);
     const college = resolveCollege(req.body.college);
     check(
       !req.body.college || college,
@@ -248,16 +301,28 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
     });
     await transact(async (db) => {
       const counts = saved.map(() => roster.map(() => 0));
+      const creationTime = now();
+      if (revealAt && revealAt.getTime() <= creationTime) {
+        // A retry after a successful creation must still recover its original link.
+        const existing = await db.query(
+          "SELECT 1 FROM groups WHERE id=$1 AND host_hash=$2",
+          [id, hash(host)],
+        );
+        check(existing.rowCount, "Pick a date and time in the future.");
+        return;
+      }
       const created = await db.query(
-        "INSERT INTO groups(id,name,created,host_hash,questions,tallies,college_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING",
+        "INSERT INTO groups(id,name,created,host_hash,questions,tallies,college_id,reveal_mode,reveal_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING",
         [
           id,
           name,
-          new Date(now()),
+          new Date(creationTime),
           hash(host),
           JSON.stringify(saved),
           JSON.stringify(counts),
           college?.id ?? null,
+          revealMode,
+          revealAt,
         ],
       );
       if (!created.rowCount) {
@@ -297,19 +362,20 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
     const time = now();
     const { rows } = await pool.query(
       `
-      SELECT g.id,g.name,g.created,g.revealed, count(*)::int AS total,
+      SELECT g.id,g.name,g.created,g.revealed,g.reveal_mode,g.reveal_at, count(*)::int AS total,
         count(*) FILTER (WHERE m.completed)::int AS done,
         max(m.name) FILTER (WHERE m.slot=h.slot) AS participant,
         bool_or(m.completed AND m.slot=h.slot) AS completed
       FROM unnest($1::uuid[],$2::smallint[]) WITH ORDINALITY AS h(id,slot,pos)
       JOIN groups g ON g.id=h.id JOIN members m ON m.group_id=g.id
-      WHERE g.created > $3 GROUP BY h.pos,g.id`,
+      WHERE g.reveal_mode IS NULL OR coalesce(g.reveal_at,g.created) > $3 GROUP BY h.pos,g.id`,
       [
         entries.map((e) => e.id),
         entries.map((e) => e.slot),
         new Date(time - 30 * day),
       ],
     );
+    await latch(pool, rows, time);
     res.json({
       now: time,
       groups: rows.map((g) => ({
@@ -336,16 +402,17 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
       const {
         rows: [group],
       } = await db.query(
-        "SELECT created,revealed FROM groups WHERE id=$1 FOR SHARE",
+        "SELECT id,created,revealed,reveal_mode,reveal_at FROM groups WHERE id=$1 FOR NO KEY UPDATE",
         [id],
       );
       const time = now();
       check(
-        group && time < group.created.getTime() + 30 * day,
+        group && (expires(group) === null || time < expires(group)),
         "Invitation unavailable.",
         404,
       );
       check(status(group, time).closed, "Results are locked.", 409);
+      await latch(db, [group], time);
       // A personalized view also counts as opening this group's recap.
       const view = await db.query(
         "INSERT INTO recap_visits VALUES ($1,'browser',$2) ON CONFLICT DO NOTHING",
@@ -378,33 +445,36 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
     const { slot, answers, host, key, target, message } = req.body || {};
     const state = await transact(async (db) => {
       // Serialize reveal and ballot writes before evaluating the cutoff.
-      const lock = action ? " FOR UPDATE" : " FOR SHARE";
+      const lock = action ? " FOR UPDATE" : " FOR NO KEY UPDATE";
       const {
         rows: [group],
       } = await db.query("SELECT * FROM groups WHERE id=$1" + lock, [id]);
       const time = now();
       check(
-        group && time < group.created.getTime() + 30 * day,
+        group && (expires(group) === null || time < expires(group)),
         "This group has expired or the invitation is invalid.",
         404,
       );
-      const { scheduled, closed } = status(group, time);
-      const open = !closed;
       const { rows: members } = await db.query(
         "SELECT slot,name,completed,joined,prediction_key FROM members WHERE group_id=$1 ORDER BY slot",
         [id],
       );
+      // (group_id, slot) is the roster primary key. Each completed slot counts once.
+      group.done = members.filter((m) => m.completed).length;
+      group.total = members.length;
+      const visibility = status(group, time);
+      const open = !visibility.closed;
       const validSlot = (i) =>
         Number.isInteger(i) && i >= 0 && i < members.length;
       if (!action) {
+        await latch(db, [group], time);
         const response = {
           id,
           name: group.name,
           college: group.college_id,
-          scheduled,
+          ...visibility,
           now: time,
-          closed: !open,
-          expires: group.created.getTime() + 30 * day,
+          expires: expires(group),
           members: members.map(({ name, completed }) => ({ name, completed })),
           questions: group.questions.map((q) =>
             open ? { prompt: q.prompt } : q,
@@ -423,7 +493,10 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
       }
       if (action === "reveal") {
         check(
-          !scheduled && uuid(host) && hash(host) === group.host_hash,
+          group.reveal_mode == null &&
+            !visibility.scheduled &&
+            uuid(host) &&
+            hash(host) === group.host_hash,
           "Only the host can reveal a manual group.",
           403,
         );
@@ -479,7 +552,11 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
         group.tallies[i][choice]++;
         votes++;
       });
-      if (group.college_id && scheduled) {
+      if (
+        group.college_id &&
+        group.created.getTime() < cutoff &&
+        time < cutoff
+      ) {
         // Shared locks allow concurrent scores, while finalization takes an exclusive lock.
         const {
           rows: [competition],
@@ -503,6 +580,8 @@ export function makeApp(now = Date.now, { preview = false } = {}) {
         "UPDATE members SET completed=true,prediction_key=$3 WHERE group_id=$1 AND slot=$2 AND NOT completed",
         [id, slot, hash(key)],
       );
+      group.done++;
+      await latch(db, [group], time);
       await db.query("UPDATE totals SET votes=votes+$1", [votes]);
       return { own: true };
     });
